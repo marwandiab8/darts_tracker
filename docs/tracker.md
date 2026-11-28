@@ -31,6 +31,10 @@ A saved session (`sessions/{id}`) also has, since Nov 13, 2026:
 
 See [camera-scoring.md](camera-scoring.md): a visit belongs to the number at its first dart; a pull-out fills that number's unseen darts as misses; a dart after its number has three isn't counted; a 4th dart without a pull-out starts the next visit.
 
+## A handful of darts
+
+**A handful of darts (2026-11-28, Marwan: "I like to practice with the 12 darts"):** "Pull out after" 3, 6, 9 or 12 (beside the Camera switch; this device's choice, `localStorage dt_handful`, shared with the other pages). With more than 3, every 3 darts at the board are a visit, exactly as if the darts had been pulled out after each 3, and pulling them out ends the handful. The camera station is asked for visits of that many while this page is in view and a session is under way (`watcher.expect`, see `docs/camera-scoring.md`), since it otherwise reads anything after a visit's third dart as a hand. In the tracker that is the rule a 4th dart without a pull-out always followed: darts 4 to 6 go to the next number, and so on. The take-out fills the number in progress with misses for the darts the cameras didn't see. Board mode shows the next number at once instead of "Pull your darts out" while there is room for more in the board (`shownNumber(s, handful)`, the shared session's `inBoard`).
+
 ## Tests
 
 - `node --test tests/tracker-engine.test.cjs`: the rules, every dart kept, the buttons, fixing and removing a dart, the Board view, pace, the recap, the voice lines, throws.

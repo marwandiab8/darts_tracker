@@ -799,6 +799,12 @@
   //          other player (the turn passes on a timer, before the darts are out) or, against the bot,
   //          into your next visit. Not after AFTER_MS, as for a take-out the cameras never saw. (After a
   //          third dart the station itself reads nothing but hands until the darts are out.)
+  //   handful  the darts you throw before pulling them out (3, or up to 6, 9 or 12: against the bot or the
+  //          Invisible Man, the page's choice, 2026-11-28). With more than 3, every 3 darts at the board
+  //          are one of your visits, as if you had pulled them out: a dart after your visit is over goes
+  //          into your next one (kept in `queue` while the bot throws), and after a visit a bust ended
+  //          early the rest of its 3 darts (`spare`) don't count. Pulling them out ends the handful.
+  //   spare  in a handful, the darts still to come of a visit that ended before its third dart.
   // An event: { k: "d", x, y, seq, label } a dart read; { k: "u", seq } a dart seen but not read;
   // { k: "o", seq } the darts pulled out. Each call returns what happened, in order:
   //   { t: "dart", result, ev }   a dart went in (result as throwDart)
@@ -812,22 +818,33 @@
     const wait = Math.max(0, Math.min(3, Math.round(Number(hold && hold.wait) || 0)));
     const queue = (Array.isArray(hold && hold.queue) ? hold.queue : []).filter((q) => q && (q.k === "d" ? Number.isFinite(q.x) && Number.isFinite(q.y) : q.k === "u" || q.k === "o")).slice(-12);
     const after = Number(hold && hold.after) > 0 ? Number(hold.after) : 0;
-    return { wait, queue, after };
+    const n = Math.round(Number(hold && hold.handful) || 3);
+    const handful = [3, 6, 9, 12].includes(n) ? n : 3;
+    const spare = Math.max(0, Math.min(2, Math.round(Number(hold && hold.spare) || 0)));
+    return { wait, queue, after, handful, spare };
   }
   const AFTER_MS = 15000;
 
   function cameraEvent(game, hold, ev, mine, missAt) {
-    if (ev.k === "o") hold.after = 0;
-    else if (hold.after) {
+    if (ev.k === "o") { hold.after = 0; hold.spare = 0; }
+    else if (hold.spare > 0) {
+      // A handful: the rest of the 3 darts of a visit a bust ended early.
+      hold.spare -= 1;
+      return [{ t: "late", ev, why: "after" }];
+    } else if (hold.after) {
       if (Number(ev.seq) > hold.after + AFTER_MS) hold.after = 0;
       else return [{ t: "late", ev, why: "after" }];
     }
     const out = cameraEventIn(game, hold, ev, mine, missAt);
     // The visit is over before its third dart, and its darts are in the board (not at a take-out: those are out).
-    if (ev.k === "d" && out.some((o) => o.t === "dart") && (game.visitDone || game.winner) && game.visitDarts.length < 3) hold.after = Number(ev.seq) || 1;
-    if (ev.k === "o") hold.after = 0;
+    if (ev.k === "d" && out.some((o) => o.t === "dart") && (game.visitDone || game.winner) && game.visitDarts.length < 3) {
+      if (handfulOn(hold) && !game.winner) hold.spare = 3 - game.visitDarts.length;
+      else hold.after = Number(ev.seq) || 1;
+    }
+    if (ev.k === "o") { hold.after = 0; hold.spare = 0; }
     return out;
   }
+  const handfulOn = (hold) => !!hold && Number(hold.handful) > 3;
 
   function cameraEventIn(game, hold, ev, mine, missAt) {
     if (!mine) {
@@ -837,6 +854,9 @@
       return [{ t: "queued", ev }];
     }
     const over = !!game.winner || game.visitDone;
+    // A handful: your visit is over and the turn hasn't passed yet: this is your next visit's (kept for it),
+    // and so is a take-out after it.
+    if (handfulOn(hold) && over && !game.winner && (ev.k !== "o" || hold.queue.length)) { hold.queue.push(ev); return [{ t: "queued", ev }]; }
     if (ev.k === "d") {
       if (over) return [{ t: "late", ev }];
       if (hold.wait) { hold.queue.push(ev); return [{ t: "held", ev }]; }

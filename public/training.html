@@ -293,8 +293,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.13.1/firebase-firestore-compat.js"></script>
 <script src="practice-timer.js?v=3"></script>
 <script src="players.js?v=1"></script>
-<script src="practice-engine.js?v=43"></script>
-<script src="training-engine.js?v=5"></script>
+<script src="practice-engine.js?v=44"></script>
+<script src="training-engine.js?v=6"></script>
 <script src="board-mode.js?v=8"></script>
 <script src="training-board.js?v=3"></script>
 <script src="board-vision.js?v=12"></script>
@@ -350,6 +350,8 @@
     const d = TE.drillOf(id);
     let saved = {};
     try { saved = JSON.parse(store.get(`dt_training_${id}`, "{}")) || {}; } catch (_) { saved = {}; }
+    // Darts before you pull them out: this device's choice (any drill, or the tracker, Doubles, the bot game) until set here.
+    if (d.handful && saved.visit === undefined && store.get("dt_handful", "")) saved.visit = store.get("dt_handful", "");
     return TE.cleanSettings(d, saved);
   }
   function readSettingsForm() {
@@ -361,6 +363,7 @@
     }
     const clean = TE.cleanSettings(d, out);
     store.set(`dt_training_${d.id}`, JSON.stringify(clean));
+    if (d.handful) store.set("dt_handful", clean.visit);
     return clean;
   }
   function renderSettings() {

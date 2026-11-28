@@ -1122,7 +1122,7 @@ test("bug 2: your winning dart can be undone before the game is finished", () =>
 });
 
 test("cleanHold keeps only well-formed events", () => {
-  assert.deepEqual(E.cleanHold({ wait: 9, queue: [{ k: "d", x: 0, y: 0 }, { k: "d" }, { k: "x" }, { k: "o" }] }), { wait: 3, queue: [{ k: "d", x: 0, y: 0 }, { k: "o" }], after: 0 });
+  assert.deepEqual(E.cleanHold({ wait: 9, queue: [{ k: "d", x: 0, y: 0 }, { k: "d" }, { k: "x" }, { k: "o" }] }), { wait: 3, queue: [{ k: "d", x: 0, y: 0 }, { k: "o" }], after: 0, handful: 3, spare: 0 });
 });
 
 // ---- Phase 3: Board mode, fixing a dart, undo across visits, moments, the match report ------------
@@ -1456,3 +1456,45 @@ test("cleanHold keeps only well-formed events", () => {
     assert.ok(opts.bullUp.done);
   });
 }
+
+test("a handful (up to 12) against the bot: the dart after your visit is kept for your next one; after a bust the rest of its 3 don't count", () => {
+  const game = E.createGame({ kind: "x01", startScore: 501 });
+  const hold = E.cleanHold({ handful: 12 });
+  assert.equal(hold.handful, 12);
+  assert.equal(E.cleanHold({ handful: 7 }).handful, 3, "3, 6, 9 or 12");
+  for (const l of ["T20", "T20", "T20"]) E.cameraEvent(game, hold, { k: "d", seq: 0, ...at(l) }, true, missAt);
+  assert.ok(game.visitDone);
+  // Dart 4 lands before the turn has passed: kept for your next visit, not thrown away.
+  assert.equal(E.cameraEvent(game, hold, { k: "d", seq: 4, ...at("S20") }, true, missAt)[0].t, "queued");
+  E.endVisit(game); // the turn passes; the bot throws its visit
+  assert.equal(E.cameraEvent(game, hold, { k: "d", seq: 5, ...at("S1") }, false, missAt)[0].t, "queued", "dart 5 while the bot throws");
+  for (let i = 0; i < 3; i += 1) E.throwDart(game, at("S20"));
+  E.endVisit(game);
+  const out = E.releaseHold(game, hold, missAt);
+  assert.deepEqual(out.map((o) => o.t), ["dart", "dart"]);
+  assert.deepEqual(game.visitDarts, ["S20", "S1"]);
+  assert.equal(game.remaining.player, 501 - 180 - 21);
+  // A bust on dart 1 of a visit: the other 2 of its darts don't count, the 3rd after it is the next visit's.
+  E.cameraEvent(game, hold, { k: "d", seq: 6, ...at("S5") }, true, missAt);
+  E.endVisit(game);
+  for (let i = 0; i < 3; i += 1) E.throwDart(game, at("S20"));
+  E.endVisit(game);
+  game.remaining.player = 40; game.visitStart = 40;
+  E.cameraEvent(game, hold, { k: "d", seq: 7, ...at("T20") }, true, missAt);
+  assert.ok(game.visitDone && game.visitBust);
+  assert.equal(hold.spare, 2);
+  assert.equal(E.cameraEvent(game, hold, { k: "d", seq: 8, ...at("S20") }, true, missAt)[0].why, "after");
+  assert.equal(E.cameraEvent(game, hold, { k: "d", seq: 9, ...at("S20") }, true, missAt)[0].why, "after");
+  assert.equal(E.cameraEvent(game, hold, { k: "d", seq: 10, ...at("D20") }, true, missAt)[0].t, "queued", "the next visit's first dart");
+  // Pulling them out ends the handful: nothing spare is left.
+  E.cameraEvent(game, hold, { k: "o", seq: 11 }, true, missAt);
+  assert.equal(hold.spare, 0);
+});
+
+test("visits of 3 against the bot (no handful): the dart after your visit is still not counted", () => {
+  const game = E.createGame({ kind: "x01", startScore: 501 });
+  const hold = E.cleanHold(null);
+  assert.equal(hold.handful, 3);
+  for (const l of ["T20", "T20", "T20"]) E.cameraEvent(game, hold, { k: "d", seq: 0, ...at(l) }, true, missAt);
+  assert.equal(E.cameraEvent(game, hold, { k: "d", seq: 4, ...at("S20") }, true, missAt)[0].t, "late");
+});

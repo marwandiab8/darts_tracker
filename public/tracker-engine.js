@@ -18,6 +18,9 @@
 //              before it don't keep it, so dartsOf() makes it up from the entry when it doesn't match.
 //   camVisit   the cameras' visit in progress: { aim, seen, unread, tapped } (see cameraDart)
 //   pulled     the darts were pulled out since the last dart (Board mode shows the next number fresh)
+//   inBoard    the darts the cameras have seen since they were last pulled out (a handful: up to 12 in
+//              the board, every 3 the next number's visit, as below; Board mode then shows the next
+//              number straight away until the handful is full)
 //   sid        this session's id: Save writes sessions/{sid}, so it can never save twice
 //   loaded     { id, timestamp, date, time, complete } when a saved session was loaded: Save updates it
 // Loaded as a plain <script> (window.TrackerEngine) and by the tests (module.exports).
@@ -130,6 +133,7 @@
     o.darts = o.darts && typeof o.darts === "object" ? o.darts : {};
     o.camVisit = cleanVisit(o.camVisit);
     o.pulled = !!o.pulled;
+    o.inBoard = Math.max(0, Math.round(Number(o.inBoard) || 0));
     o.sid = typeof o.sid === "string" && o.sid ? o.sid : null;
     o.loaded = o.loaded && typeof o.loaded === "object" && typeof o.loaded.id === "string" ? o.loaded : null;
     return o;
@@ -342,6 +346,11 @@
   //   - A visit where nothing at all was seen (three bounce-outs) leaves no trace: tap the misses.
   //   - The station's dart number (e.index) is not used to place darts here: it counts only the darts
   //     it could read, and drops when one is taken out, so it isn't the dart's place in the visit.
+  //   - A handful (up to 6, 9 or 12 darts before pulling them out, the page's choice, 2026-11-28): the
+  //     same rule, on purpose. Every 3 darts end a visit and the next dart starts the next number's,
+  //     as a 4th dart always did; the page only asks the camera station for bigger visits (it reads
+  //     anything after a visit's third dart as a hand otherwise) and Board mode shows the next number
+  //     at once instead of "pull your darts out" (shownNumber).
   // Each camera event carries the station's seq, and goes in once (camSeq) however many devices saw it.
   function visitLive(s) {
     const v = s.camVisit;
@@ -389,6 +398,7 @@
     normalize(s);
     if (!fresh(s, cam && cam.seq)) return null;
     took(s, cam && cam.seq);
+    s.inBoard += 1;
     // Undo of this dart puts the visit back as it was just before it (none, if this dart starts one).
     const prevVisit = visitLive(s) ? clone(s.camVisit) : null;
     const { closed, full } = visitFor(s);
@@ -408,6 +418,7 @@
     normalize(s);
     if (!fresh(s, cam && cam.seq)) return null;
     took(s, cam && cam.seq);
+    s.inBoard += 1;
     const { closed, full } = visitFor(s);
     if (full) return { closed, full: true };
     s.camVisit.unread += 1;
@@ -421,6 +432,7 @@
     took(s, cam && cam.seq);
     const filled = closeVisit(s);
     s.pulled = true;
+    s.inBoard = 0;
     return { filled };
   }
 
@@ -457,12 +469,15 @@
   }
 
   // The number whose darts Board mode shows: the cameras' visit, or the number being thrown at, or
-  // (before its first dart, when the darts weren't seen being pulled out) the one just finished.
-  function shownNumber(s) {
+  // (before its first dart, when the darts weren't seen being pulled out) the one just finished. With a
+  // handful of darts (handful > 3) and room for more in the board, the next number at once.
+  function shownNumber(s, handful) {
     const aim = aimOf(s);
+    const goOn = Number(handful) > 3 && (s.inBoard || 0) < Number(handful);
     // The cameras' visit, unless darts have gone in at a later number since (with the buttons).
     if (s.camVisit) {
       const t = s.camVisit.aim;
+      if (goOn && aim && t !== aim && dartsAt(s, t) >= 3) return { t: aim, pullOut: false };
       if (t === aim || !aim || dartsAt(s, aim) === 0) return { t, pullOut: t !== aim && dartsAt(s, t) >= 3 };
     }
     if (!aim) {
@@ -470,17 +485,18 @@
       return { t: lastDone, pullOut: false };
     }
     const i = TARGETS.indexOf(aim);
-    if (i > 0 && dartsAt(s, aim) === 0 && !s.pulled && dartsAt(s, TARGETS[i - 1]) >= 3 && dartsOf(s, TARGETS[i - 1]).some((d) => d.src !== "typed" && d.src !== "old")) {
+    if (!goOn && i > 0 && dartsAt(s, aim) === 0 && !s.pulled && dartsAt(s, TARGETS[i - 1]) >= 3 && dartsOf(s, TARGETS[i - 1]).some((d) => d.src !== "typed" && d.src !== "old")) {
       return { t: TARGETS[i - 1], pullOut: true };
     }
     return { t: aim, pullOut: false };
   }
 
   // Everything Board mode draws (see board-mode.js): the number, this visit's darts, the 21 numbers.
-  function boardView(s, mode) {
+  // handful: the darts before you pull them out (3, or up to 12: see shownNumber).
+  function boardView(s, mode, handful) {
     normalize(s);
     const aim = aimOf(s);
-    const shown = shownNumber(s);
+    const shown = shownNumber(s, handful);
     const list = dartsOf(s, shown.t);
     const darts = list.map((d, i) => Object.assign({ index: i, s: d.q || `${shown.t}.${i}.${d.r}.${d.l}.${d.src}`, x: d.x, y: d.y, ring: d.r, label: d.l, src: d.src, fixed: !!d.f, target: shown.t }, dartWords(shown.t, d, mode)));
     const v = s.camVisit;

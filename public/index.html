@@ -521,6 +521,12 @@ input, select, button { background: var(--chip); color: #fff; border: 1px solid 
                   <input id="cameraToggle" type="checkbox">
                   <span>Camera</span>
                 </label>
+                <label class="dt-toggle" title="Darts you throw before pulling them out: every 3 are a number's visit, as if you had pulled them out (the cameras are told)">
+                  <span>Pull out after</span>
+                  <select id="handfulPick" aria-label="Darts before you pull them out" style="width:auto;padding:2px 6px;font-size:12px;font-weight:900;">
+                    <option value="3">3</option><option value="6">6</option><option value="9">9</option><option value="12">12</option>
+                  </select>
+                </label>
                 <button id="undoTapBtn" class="secondary" style="padding:8px 10px;">Undo</button>
                 <button id="clearAllBtn" class="secondary" style="padding:8px 10px;">Clear</button>
               </div>
@@ -588,9 +594,9 @@ input, select, button { background: var(--chip); color: #fff; border: 1px solid 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script src="practice-timer.js?v=2"></script>
 <script src="live-sync.js?v=1"></script>
-<script src="tracker-engine.js?v=3"></script>
+<script src="tracker-engine.js?v=4"></script>
 <script src="board-mode.js?v=8"></script>
-<script src="practice-engine.js?v=15"></script>
+<script src="practice-engine.js?v=16"></script>
 <script src="challenge-engine.js?v=4"></script>
 <script src="stats-engine.js?v=3"></script>
 <script src="board-vision.js?v=12"></script>
@@ -682,7 +688,7 @@ function normMode(m) { return (m === "single") ? "single" : "standard"; }
       localStorage.setItem("dt_draft", JSON.stringify(currentEntry));
       localStorage.setItem("dt_draftPos", JSON.stringify(cleanPositions(currentPos, currentEntry)));
       localStorage.setItem("dt_draftThrown", JSON.stringify(cleanThrown(currentThrown)));
-      localStorage.setItem("dt_draftMeta", JSON.stringify({ sid: sessionId, loaded: loadedSession, camVisit, darts: E.cleanDarts(currentDarts), pulled }));
+      localStorage.setItem("dt_draftMeta", JSON.stringify({ sid: sessionId, loaded: loadedSession, camVisit, darts: E.cleanDarts(currentDarts), pulled, inBoard }));
     } catch (_) { /* private mode */ }
   }
 
@@ -713,6 +719,8 @@ function normMode(m) { return (m === "single") ? "single" : "standard"; }
   // and whether the darts were pulled out since the last one (see tracker-engine.js).
   let currentDarts = E.cleanDarts(__meta.darts);
   let pulled = !!__meta.pulled;
+  // The darts the cameras have seen since they were last pulled out (a handful of up to 12: see tracker-engine.js).
+  let inBoard = Math.max(0, Number(__meta.inBoard) || 0);
   // The latest thing to say ({ id, text }), shared: every device with Voice on says each line once.
   let sayLine = null, heardSayId = null, sayPrimed = false;
   // Board mode (set up further down): the scoreboard, and keeping the screen on while it shows.
@@ -805,7 +813,7 @@ function normMode(m) { return (m === "single") ? "single" : "standard"; }
       undo: JSON.parse(JSON.stringify(tapStack.slice(-30))), last: lastTap || null, timer: sessionTimer || null, camSeq: trackerCamSeq,
       fixes: JSON.parse(JSON.stringify(camFixes)),
       camVisit: camVisit || null, sid: sessionId || null, loaded: loadedSession || null,
-      darts: E.cleanDarts(currentDarts), pulled: !!pulled, say: sayLine || null,
+      darts: E.cleanDarts(currentDarts), pulled: !!pulled, inBoard: inBoard || 0, say: sayLine || null,
       total: parseInt(document.getElementById("sessionTotal").textContent || "0", 10),
       sessionDate: document.getElementById("sessionDate").value || "",
       sessionTime: document.getElementById("sessionTime").value || ""
@@ -815,12 +823,12 @@ function normMode(m) { return (m === "single") ? "single" : "standard"; }
   // ---- The session as the engine sees it, and back ----
   function game() {
     return E.normalize({ entry: currentEntry, positions: currentPos, thrown: currentThrown, undo: tapStack, last: lastTap,
-      camSeq: trackerCamSeq, camVisit, sid: sessionId, loaded: loadedSession, darts: currentDarts, pulled });
+      camSeq: trackerCamSeq, camVisit, sid: sessionId, loaded: loadedSession, darts: currentDarts, pulled, inBoard });
   }
   function setGame(g) {
     currentEntry = g.entry; currentPos = g.positions; currentThrown = g.thrown; tapStack = g.undo; lastTap = g.last;
     if (g.camSeq !== trackerCamSeq) { trackerCamSeq = g.camSeq; saveCamSeq(); }
-    camVisit = g.camVisit; sessionId = g.sid; loadedSession = g.loaded; currentDarts = g.darts; pulled = g.pulled;
+    camVisit = g.camVisit; sessionId = g.sid; loadedSession = g.loaded; currentDarts = g.darts; pulled = g.pulled; inBoard = g.inBoard || 0;
   }
   const DART_OPS = { tap: 1, cam: 1, row: 1, undo: 1, btn: 1, fix: 1 };
 
@@ -950,6 +958,7 @@ function normMode(m) { return (m === "single") ? "single" : "standard"; }
     camVisit = E.cleanVisit(data.camVisit);
     currentDarts = E.cleanDarts(data.darts);
     pulled = !!data.pulled;
+    inBoard = Math.max(0, Number(data.inBoard) || 0);
     sayLine = data.say && typeof data.say.id === "string" && typeof data.say.text === "string" ? data.say : null;
     if (!sayPrimed) { sayPrimed = true; heardSayId = sayLine ? sayLine.id : null; }
     sessionId = typeof data.sid === "string" && data.sid ? data.sid : null;
@@ -1644,6 +1653,21 @@ document.getElementById("mainEntryTable").addEventListener("input", (e) => {
       box.append(" ", a);
     }
   }
+  // Darts before you pull them out (this device's choice, shared with the other pages: dt_handful). Every
+  // 3 are a number's visit either way (tracker-engine.js); with more, the camera station is asked for
+  // visits of that many while a session is under way and this page is in view, and Board mode shows the
+  // next number at once instead of "pull your darts out".
+  const handful = () => { const n = Number(localStorage.getItem("dt_handful") || 3); return [3, 6, 9, 12].includes(n) ? n : 3; };
+  function tellStation() {
+    if (!boardCam || !boardCam.expect || document.visibilityState === "hidden") return;
+    boardCam.expect(E.aimOf(game()) ? handful() : 3);
+  }
+  setInterval(tellStation, 5000);
+  (() => {
+    const pick = document.getElementById("handfulPick");
+    pick.value = String(handful());
+    pick.addEventListener("change", () => { localStorage.setItem("dt_handful", pick.value); tellStation(); if (board) renderBoard(); });
+  })();
   async function setTrackerCamera(on) {
     const toggle = document.getElementById("cameraToggle");
     if (!on) { if (boardCam) boardCam.stop(); boardCam = null; setCamNote(""); return; }
@@ -1663,6 +1687,7 @@ document.getElementById("mainEntryTable").addEventListener("input", (e) => {
     boardCam = watcher;
     try {
       await watcher.start();
+      tellStation();
     } catch (error) {
       if (boardCam === watcher) boardCam = null;
       toggle.checked = false;
@@ -2170,7 +2195,7 @@ function applyBoardHit(hit){
   // A dart fixed in Board mode: its number is scored again (tracker-engine.js fixDart). A camera dart
   // fixed is a note for the cameras to learn from (board-learn.js), like Undo and a tap.
   function boardFix(index, seq, value) {
-    const v = E.boardView(game(), scoreMode);
+    const v = E.boardView(game(), scoreMode, handful());
     const d = v.darts[index];
     if (!d || d.s !== seq || !value) return;
     const t = d.target;
@@ -2294,7 +2319,7 @@ function applyBoardHit(hit){
     board.show(on);
     if (!on) { keepAwake(false); return; }
     const g = game();
-    const v = E.boardView(g, scoreMode);
+    const v = E.boardView(g, scoreMode, handful());
     const hist = historyFor();
     const p = E.progress(g);
     const now = Date.now();

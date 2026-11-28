@@ -1049,7 +1049,7 @@
   const VISIT_MAX = 12;
   const VISIT_SETTING = {
     key: "visit", label: "Darts before you pull them out", type: "choice", default: "12",
-    options: [{ value: "3", label: "3: the usual visit" }, { value: "6", label: "Up to 6" }, { value: "9", label: "Up to 9" }, { value: "12", label: "Up to 12" }],
+    options: [{ value: "3", label: "3: the usual visit" }, { value: "6", label: "Up to 6 darts" }, { value: "9", label: "Up to 9 darts" }, { value: "12", label: "Up to 12 darts" }],
     help: "Up to 12: throw a handful and pull them out whenever you like. The cameras are told, so they read the 4th dart on as a dart and not as your hand.",
   };
   const visitMaxOf = (s) => Math.max(3, Math.min(VISIT_MAX, Math.round(num(s && s.visit, 3))));
@@ -1560,6 +1560,23 @@
     historyCells: (h) => { const r = h.result || {}; return [r.draw ? "Draw" : r.winner === 0 ? "Won" : r.winner === 1 ? "Lost" : "-", r.them ? String(r.them.name) : "-", r.rounds != null ? String(r.rounds) : "-"]; },
   };
 
+  // A handful of darts before you pull them out (2026-11-28): the solo drills' visits stay as they are (3
+  // darts, 2 for Two-Dart Finishes, a checkout or a bust ending one early), but with up to 6, 9 or 12
+  // darts in your hand you throw them in turn without pulling them out. Every visit's darts at the board
+  // (the darts after one that ended early too) are a visit, as if you had pulled them out, and the next
+  // dart starts the next one. Pulling them out ends the handful (darts not seen in the visit then are
+  // misses, as before). The camera station is told (cameraVisitDarts). Not for two players, and the
+  // warm-ups have their own (one visit of up to 12).
+  const HANDFUL_SETTING = {
+    key: "visit", label: "Darts before you pull them out", type: "choice", default: "3", quietDefault: true,
+    options: [{ value: "3", label: "3: after every visit" }, { value: "6", label: "Up to 6 darts" }, { value: "9", label: "Up to 9 darts" }, { value: "12", label: "Up to 12 darts" }],
+    help: "With more, throw each visit's darts in turn without pulling them out: every 3 darts is a visit, as if you had. Pull them out after up to that many. The cameras are told.",
+  };
+  for (const d of [BOBS27, LADDER, TWODART, MARATHON, BIGTRIPLES, GAMEOF9, SCOREMORE]) {
+    d.handful = true;
+    d.settings = d.settings.concat([HANDFUL_SETTING]);
+    d.rules = d.rules.concat(["Up to 12 darts before you pull them out (a setting): throw each visit's darts in turn without pulling them out. Every visit's darts are a visit, as if you had pulled them out (after one that ended early, the rest of its darts don't count), and pulling them out ends the handful."]);
+  }
   const DRILLS = [MARATHON, BIGTRIPLES, GAMEOF9, BOBS27, LADDER, TWODART, SCOREMORE, SCOREMORE2, WARMUP, FREE];
   const CATEGORIES = ["Scoring", "Doubles and checkouts", "Pressure", "Warm-up"];
   const drillOf = (id) => DRILLS.find((d) => d.id === id) || null;
@@ -1581,7 +1598,7 @@
     return out;
   }
   // A drill's settings in a line ("start 27 · Play on below zero").
-  const settingsText = (drill, s) => (drill.settings || []).filter((x) => x.type !== "boolean" || s[x.key]).map((x) => (x.type === "boolean" ? x.label : x.type === "choice" ? ((x.options.find((o) => o.value === s[x.key]) || {}).label || s[x.key]) : `${x.label.toLowerCase()} ${s[x.key]}`)).join(" · ");
+  const settingsText = (drill, s) => (drill.settings || []).filter((x) => (x.type !== "boolean" || s[x.key]) && !(x.quietDefault && s[x.key] === x.default)).map((x) => (x.type === "boolean" ? x.label : x.type === "choice" ? ((x.options.find((o) => o.value === s[x.key]) || {}).label || s[x.key]) : `${x.label.toLowerCase()} ${s[x.key]}`)).join(" · ");
 
   // ---- a session ------------------------------------------------------------------------------------
   const freshCam = (seq) => ({ seq: seq || 0, visit: null });
@@ -1641,9 +1658,11 @@
   function cameraVisitDarts(sess, now) {
     if (!sess || isFinished(sess) || isPaused(sess, now == null ? Date.now() : now)) return 3;
     const d = drillFor(sess), t = d.target(sess.play);
-    const n = t ? dartsPerVisit(d, sess.play, t) : 3;
+    const n = Math.max(t ? dartsPerVisit(d, sess.play, t) : 3, handfulOf(sess));
     return n > 3 ? Math.min(VISIT_MAX, n) : 3;
   }
+  // The darts before you pull them out, for a drill with handfuls (3 when it has none: the usual visit).
+  const handfulOf = (sess) => { const d = sess && drillFor(sess); return d && d.handful ? visitMaxOf(sess.meta.settings) : 3; };
   // How far a drill has got: { done, of, unit }.
   const progress = (sess) => (sess ? drillFor(sess).progress(sess.play) : { done: 0, of: 0, unit: "" });
 
@@ -1718,7 +1737,7 @@
     if (!top) { u.undoStack = []; return { error: "Nothing to undo." }; }
     const wasFinished = isFinished(sess);
     restore(sess, top.cp);
-    sess.cam = freshCam((sess.cam && sess.cam.seq) || 0);
+    sess.cam = Object.assign(freshCam((sess.cam && sess.cam.seq) || 0), { inBoard: (sess.cam && sess.cam.inBoard) || 0 });
     if (wasFinished && !isFinished(sess)) PT.resume(sess.timer, now);
     PT.activity(sess.timer, now);
     const t = target(sess);
@@ -1744,7 +1763,7 @@
     const r = scoreVisit(sess, darts, now);
     if (r.error) return r;
     pushUndo(u, sess, cp, r.undoLabel);
-    sess.cam = freshCam((sess.cam && sess.cam.seq) || 0); // the cameras' darts held for this visit are dropped
+    sess.cam = Object.assign(freshCam((sess.cam && sess.cam.seq) || 0), { inBoard: (sess.cam && sess.cam.inBoard) || 0 }); // the cameras' darts held for this visit are dropped
     return Object.assign(r, { message: `${r.words}. ${r.over ? "Done." : `Now ${target(sess).big}.`}` });
   }
 
@@ -1770,9 +1789,19 @@
     if (!t || isFinished(sess)) return { effect: { kind: "ignored" }, message: "The drill is finished." };
     if (isPaused(sess, now)) return { effect: { kind: "ignored" }, message: `${who}: ${describe(label)}, but the drill is paused.` };
     let v = cam.visit;
+    const many = handfulOf(sess);
+    if (src === "cam") cam.inBoard = (cam.inBoard || 0) + 1;
     if (v && !v.out && visitComplete(v)) {
       if (src !== "cam" && allByHand(v)) v.out = { darts: v.darts.length, unseen: 0 }; // by hand throughout: on to the next visit
-      else return { effect: { kind: "spare", key: v.t.key }, message: `${who}: ${describe(label)}, not counted. That visit was over: pull your darts out.` };
+      else if (src === "cam" && many > 3 && cam.inBoard <= many) {
+        // A handful: the visit's darts at the board (the rest after an early end too), then the next visit.
+        const used = v.darts.length + (v.extra || 0);
+        if (used < (v.max || 3)) {
+          v.extra = (v.extra || 0) + 1;
+          return { effect: { kind: "spare", key: v.t.key }, message: `${who}: ${describe(label)}, not counted: that visit was over.${used + 1 < (v.max || 3) ? "" : ` Next, ${t.big}.`}` };
+        }
+        v.out = { darts: used, unseen: 0, handful: true };
+      } else return { effect: { kind: "spare", key: v.t.key }, message: `${who}: ${describe(label)}, not counted. That visit was over: pull your darts out.` };
     }
     if (!v || v.out) {
       v = cam.visit = { n: ((v && v.n) || 0) + 1, cp: snapshotFor(sess), t: { key: t.key, label: t.label, big: t.big, number: t.number, value: t.value, remaining: t.remaining == null ? null : t.remaining, hitLabel: t.hitLabel, rings: t.rings || null }, max: dartsPerVisit(d, sess.play, t), open: openVisit(d, sess.play), ended: false, darts: [], out: null };
@@ -1790,8 +1819,9 @@
     }
     const what = e.kind === "hit" ? `${describe(label)}: ${e.out ? "game shot" : "a hit"}` : e.kind === "bust" ? `${describe(label)}: bust` : describe(label);
     const after = scored && !scored.over ? target(sess) : null;
+    const goOn = many > 3 && (cam.inBoard || 0) < many && !v.open; // a handful with darts still to come: no pulling out yet
     const message = scored
-      ? `${who}: ${what}. ${scored.words}. ${scored.over ? "Done." : after && after.key !== "FREE" ? `Pull your darts out, then ${after.big}.` : "Pull your darts out."}`
+      ? `${who}: ${what}. ${scored.words}. ${scored.over ? "Done." : goOn && after ? (v.darts.length < (v.max || 3) ? `The rest of this visit doesn't count, then ${after.big}.` : `Next, ${after.big}.`) : after && after.key !== "FREE" ? `Pull your darts out, then ${after.big}.` : "Pull your darts out."}`
       : `${who}: ${what} (dart ${v.darts.length} of ${v.open ? "up to " : ""}${v.max}${t.key === "FREE" ? "" : ` at ${t.big}`}).`;
     return { effect: e, scored, message };
   }
@@ -1820,6 +1850,7 @@
     const cam = sess.cam || (sess.cam = freshCam(0));
     if (e.seq && e.seq <= (cam.seq || 0)) return null;
     if (e.seq) cam.seq = e.seq;
+    cam.inBoard = 0; // a handful is over
     const v = cam.visit;
     if (!v || v.out) return { scored: null, unseen: 0, message: "Darts out." };
     if (visitComplete(v)) { v.out = { darts: num(e.darts, 0), unseen: 0 }; return { scored: null, unseen: 0, message: "Darts out." }; }
@@ -1900,6 +1931,7 @@
       scored = scoreVisit(sess, asDarts(live).concat(Array.from({ length: out.unseen }, () => ({ l: "", src: "unseen" }))), now);
     }
     sess.cam.visit = { n: v.n, cp: v.cp, t: v.t, max, open: !!v.open, ended, darts, out };
+    if (v.extra) sess.cam.visit.extra = v.extra;
     // The undo step for this visit: still right when the visit is still scored, gone when it isn't.
     const s = undoStackOf(u).filter((x) => x.startedAtMs === sess.meta.startedAtMs);
     if (wasScored && !scored) { s.pop(); u.undoStack = s; }
@@ -1992,7 +2024,10 @@
     const prog = d.progress(sess.play);
     const max = t ? dartsPerVisit(d, sess.play, t) : 3;
     const shown = shownPlay(sess);
-    const pullOut = scoredOpen && !finished && !allByHand(v);
+    // A handful with darts still to come: no pulling out yet (the visit's spare darts first, after an early end).
+    const many = handfulOf(sess), goOn = many > 3 && !(v && v.open) && (cam.inBoard || 0) < many;
+    const spareLeft = scoredOpen && goOn ? Math.max(0, (v.max || 3) - v.darts.length - (v.extra || 0)) : 0;
+    const pullOut = scoredOpen && !finished && !allByHand(v) && !goOn;
     const heroLabel = pullOut ? undefined : (live && live.label) || (t && t.heroLabel) || undefined;
     const view = {
       drill: d.id,
@@ -2016,6 +2051,8 @@
       note: finished ? (d.finishNote ? d.finishNote(sess.play) : "Done") : pace || "",
     };
     if (heroLabel) view.label = heroLabel;
+    if (spareLeft && !finished) view.label = `${spareLeft === 1 ? "1 dart doesn't" : `${spareLeft} darts don't`} count, then`;
+    if (many > 3 && !finished) view.handful = { of: many, in: cam.inBoard || 0 };
     const upTo = openVisit(d, sess.play);
     if (max !== 3 && !finished) view.countHtml = pullOut ? (upTo ? "Next visit" : "Next try") : `Dart ${view.dartNo} <span>of ${upTo ? "up to " : ""}${max}</span>`;
     if (max > 3) view.slots = max;
@@ -2139,7 +2176,7 @@
     DRILLS, CATEGORIES, DOUBLES, UNDO_STEPS, MAX_THROWS, BOGEY, PREFERRED_ROUTES,
     drillOf, cleanSettings, settingsText, newSession, ensureSession, target, isFinished, isPaused, pauseResume, elapsedMs, fmt, progress,
     manualVisit, manualDart, cameraDart, cameraTakeout, fixDart, undoStep, undoCount, undoStackOf, finishNow, cameraVisitDarts, inputOf, VISIT_MAX, hitsText,
-    boardView, padFor, fixOptions, dartWords, summarize, historyPayload, shownPlay, pendingDarts, personalBest, isNewBest, historyRows, stamp, localDate,
+    boardView, padFor, fixOptions, dartWords, summarize, historyPayload, shownPlay, pendingDarts, handfulOf, personalBest, isNewBest, historyRows, stamp, localDate,
     checkoutRoute, checkoutTable, parseRoute, routeText, routeTotal, endsOnDouble, routeValid, isBogey, canDouble, doubleFor, x01Effect,
     parseLabel, describe, spot, numberAt, neighbours, ordinal, hitsWords, readLabel, speakLabel, bedWords, bedFixOptions, clone, pointsWords, mmss,
   };

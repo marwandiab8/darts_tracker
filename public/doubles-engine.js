@@ -29,6 +29,11 @@
 //     and every 3 more darts there without a hit is another missed visit with 3 extra darts;
 //   - a dart anywhere else is a miss at the current double;
 //   - darts pulled out before the try was over: the ones the cameras didn't see count as misses there.
+//   - a handful (up to 6, 9 or 12 darts before pulling them out, the page's choice, 2026-11-28): the same
+//     rules, on purpose: every 3 darts are a try, as a 4th dart without a take-out always started the
+//     next one (after a hit on dart 1 or 2, the rest of those 3 don't count). The page asks the camera
+//     station for bigger visits, and Board mode shows the next double at once instead of "pull your
+//     darts out" while there is room for more in the board (boardView's handful).
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
   else root.DoublesEngine = factory();
@@ -309,11 +314,12 @@
   // ---- The cameras ---------------------------------------------------------------------------------
   // sess.cam = { seq, at, darts: [labels at the current double, not yet decided], seen: darts seen
   //              since the last take-out, over: the double hit earlier in this visit (its other darts
-  //              don't count) or null, stay: { key, darts, visits } after a miss, or null }
+  //              don't count) or null, stay: { key, darts, visits } after a miss, or null, inBoard: the
+  //              darts seen since the last take-out (seen starts again at every 3; this doesn't) }
   const SEG_ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
   const BULL_OUT = 0.12; // outer bull radius on the app board (BoardVision.APP: the double ring ends at 1)
 
-  function freshCam(seq) { return { seq: seq || 0, at: null, darts: [], seen: 0, stay: null, over: null }; }
+  function freshCam(seq) { return { seq: seq || 0, at: null, darts: [], seen: 0, stay: null, over: null, inBoard: 0 }; }
 
   // The number (or "BULL") a dart is in, by where it is, even off the board: a dart just outside the
   // D7 wire is in the 7. x, y on the app board, double ring outer edge at radius 1.
@@ -349,11 +355,12 @@
     const cur = currentKey(sess);
     if (!cur) return { cam, message: "All doubles are done.", effect: { kind: "ignored" } };
     if (sess.timer && sess.timer.isPaused) return { cam, message: `Camera saw ${describe(dart.label)}, but the session is paused.`, effect: { kind: "ignored" } };
-    // A 4th dart without a take-out: the take-out wasn't seen, so this dart starts the next visit.
+    // A 4th dart without a take-out (the take-out wasn't seen, or a handful): this dart starts the next visit.
     if ((cam.seen || 0) >= 3) { cam.seen = 0; cam.over = null; }
     cam.seen = (cam.seen || 0) + 1;
+    cam.inBoard = (cam.inBoard || 0) + 1;
     // The double went in earlier in this visit: the visit's other darts don't count.
-    if (cam.over) return { cam, message: `Camera: ${describe(dart.label)}, not counted: ${cam.over} went in earlier this visit. Pull your darts out.`, effect: { kind: "spare", key: cam.over } };
+    if (cam.over) return { cam, message: `Camera: ${describe(dart.label)}, not counted: ${cam.over} went in earlier this visit.${cam.seen >= 3 ? ` Next, ${cur}.` : ""}`, effect: { kind: "spare", key: cam.over } };
     if (cam.at !== cur) { cam.at = cur; cam.darts = []; }
 
     const hitKey = doubleOf(dart.label);
@@ -367,7 +374,7 @@
       cam.at = null;
       cam.stay = null;
       cam.over = cam.seen < 3 ? cur : null;
-      return { cam, visits: hitVisits(cur, n), message: `Camera: ${cur} hit on dart ${n}.${cam.over ? " Pull your darts out." : ""}`, effect: { kind: "hit", key: cur, n } };
+      return { cam, visits: hitVisits(cur, n), message: `Camera: ${cur} hit on dart ${n}.${cam.over ? " The rest of this visit doesn't count." : ""}`, effect: { kind: "hit", key: cur, n } };
     }
 
     // Still at the double just missed: in its double is a stay hit, and in its number another stay dart.
@@ -417,6 +424,7 @@
     const seen = cam.seen || 0, over = cam.over;
     cam.seen = 0;
     cam.over = null;
+    cam.inBoard = 0;
     const cur = currentKey(sess);
     const atCur = cam.at === cur ? (cam.darts || []).length : 0;
     if (!cur || over || seen === 0 || atCur === 0 || atCur >= 3 || (sess.timer && sess.timer.isPaused)) return { cam, message: "Darts out.", unseen: 0 };
@@ -680,8 +688,9 @@
   }
 
   // Everything Board mode draws, from the round: the target, what's next, this visit's darts and the
-  // 21 doubles.
-  function boardView(sess) {
+  // 21 doubles. handful: the darts before you pull them out (3, or up to 12: no "pull your darts out"
+  // while there is room for more in the board).
+  function boardView(sess, handful) {
     if (!sess) return null;
     const order = playOrder(sess);
     const cur = order.length ? KEYS[order[0]] : null;
@@ -701,7 +710,8 @@
     });
     const back = order.slice(1).map((i) => KEYS[i]).find((k) => indexOf(k) < curIdx);
     const done = KEYS.filter((k) => sess.doubles[k] && sess.doubles[k].completed).length;
-    return {
+    const goOn = Number(handful) > 3 && (cam.inBoard || 0) < Number(handful);
+    const out = {
       target: cur,
       finished: !cur,
       next: order.slice(1, 4).map((i) => KEYS[i]),
@@ -710,11 +720,13 @@
       unseen,
       visitDone: !!(v && (v.out || v.darts.length >= 3 || cam.over)),
       // A hit before the visit's 3rd dart: the rest don't count; the next double starts next visit.
-      pullOut: !!(cam.over && (cam.seen || 0) < 3),
+      pullOut: !!(cam.over && (cam.seen || 0) < 3) && !goOn,
       cells,
       done,
       note: back ? `${back} comes back after the bull` : "",
     };
+    if (goOn && cam.over && (cam.seen || 0) < 3) out.label = `${3 - cam.seen === 1 ? "1 dart doesn't" : `${3 - cam.seen} darts don't`} count, then`;
+    return out;
   }
 
   // ---- Saved sessions ----------------------------------------------------------------------------------

@@ -453,3 +453,25 @@ test("the dart the cameras couldn't read waits for a tap, even as the visit's th
   E.cameraUnreadable(s, { seq: 3 });
   assert.equal(E.boardView(s, "standard").waiting.length, 1);
 });
+
+test("a handful (up to 12): every 3 darts are a number's visit, Board mode shows the next number at once; full, pull them out", () => {
+  const s = E.blank();
+  ["T", "S", "-"].forEach((r, i) => E.cameraDart(s, r === "-" ? null : hit("20", r), cam(900 + i)));
+  assert.equal(s.inBoard, 3);
+  let v = E.boardView(s, "standard", 12);
+  assert.equal(v.shown, "19");
+  assert.equal(v.pullOut, false, "room for more: no pulling out");
+  v = E.boardView(s, "standard", 3);
+  assert.equal(v.shown, "20");
+  assert.equal(v.pullOut, true, "visits of 3: pull them out, as before");
+  // Darts 4 to 12 go to 19, 18 and 17 in turn, with no pull-out.
+  let q = 910;
+  for (const t of ["19", "18", "17"]) for (let i = 0; i < 3; i += 1) E.cameraDart(s, hit(t, "S"), cam(q++));
+  assert.deepEqual(["20", "19", "18", "17"].map((t) => row(s, t)), ["TS-", "SSS", "SSS", "SSS"]);
+  assert.equal(E.aimOf(s), "16");
+  v = E.boardView(s, "standard", 12);
+  assert.equal(v.pullOut, true, "twelve in the board: pull them out");
+  E.cameraTakeout(s, { seq: 999 });
+  assert.equal(s.inBoard, 0);
+  assert.equal(E.boardView(s, "standard", 12).shown, "16");
+});

@@ -26,8 +26,8 @@ const play = (u) => u.activeSession.play;
 test("the registry: Bob's 27 with its defaults, and settings kept within range", () => {
   const d = E.drillOf("bobs27");
   assert.ok(d && d.name === "Bob's 27" && d.category === "Doubles and checkouts");
-  assert.deepEqual(E.cleanSettings(d, {}), { start: 27, playOn: false, sayScore: true });
-  assert.deepEqual(E.cleanSettings(d, { start: "50", playOn: "true", sayScore: false }), { start: 50, playOn: true, sayScore: false });
+  assert.deepEqual(E.cleanSettings(d, {}), { start: 27, playOn: false, sayScore: true, visit: "3" });
+  assert.deepEqual(E.cleanSettings(d, { start: "50", playOn: "true", sayScore: false }), { start: 50, playOn: true, sayScore: false, visit: "3" });
   assert.equal(E.cleanSettings(d, { start: 9999 }).start, 500);
   assert.equal(E.cleanSettings(d, { start: -3 }).start, 1);
   assert.equal(E.drillOf("nope"), null);
@@ -293,7 +293,7 @@ test("Undo goes back one visit at a time, up to 10, keeps the cameras' seq, and 
 test("a session read back from an older page is filled in, and one for an unknown drill is dropped", () => {
   const s = E.ensureSession({ meta: { startedAtMs: T0, drill: "bobs27", settings: { start: "27" } }, play: E.drillOf("bobs27").start({ start: 27 }) }, T0 + 5);
   assert.ok(s.timer && s.cam && Array.isArray(s.throws) && s.visitNo === 0 && s.finishedAt === null);
-  assert.deepEqual(s.meta.settings, { start: 27, playOn: false, sayScore: true });
+  assert.deepEqual(s.meta.settings, { start: 27, playOn: false, sayScore: true, visit: "3" });
   assert.equal(E.ensureSession({ meta: { startedAtMs: T0, drill: "nope" } }, T0), null);
   assert.equal(E.ensureSession(null, T0), null);
 });
@@ -305,7 +305,7 @@ test("the saved session: the drill, its settings, the result, every dart, the ti
   const h = E.historyPayload(sess(u), T0 + 3000);
   assert.equal(h.drill, "bobs27");
   assert.equal(h.drillVersion, 1);
-  assert.deepEqual(h.settings, { start: 27, playOn: false, sayScore: true });
+  assert.deepEqual(h.settings, { start: 27, playOn: false, sayScore: true, visit: "3" });
   assert.equal(h.key, 35);
   assert.equal(h.result.score, 35);
   assert.equal(h.throws.length, 6);
@@ -458,8 +458,8 @@ test("x01 pieces: a dart busts below zero, on one, or on zero without a double; 
 test("the ladder: settings, the start, the route shown, the intro line", () => {
   const d = E.drillOf("ladder121");
   assert.ok(d && d.input === "darts" && d.category === "Doubles and checkouts");
-  assert.deepEqual(E.cleanSettings(d, {}), { start: 121, floor: 100, visits: 3, attempts: 10 });
-  assert.deepEqual(E.cleanSettings(d, { start: 500, floor: 0, visits: 9, attempts: 1 }), { start: 170, floor: 2, visits: 3, attempts: 3 });
+  assert.deepEqual(E.cleanSettings(d, {}), { start: 121, floor: 100, visits: 3, attempts: 10, visit: "3" });
+  assert.deepEqual(E.cleanSettings(d, { start: 500, floor: 0, visits: 9, attempts: 1 }), { start: 170, floor: 2, visits: 3, attempts: 3, visit: "3" });
   const u = freshDrill("ladder121", { start: 80, floor: 120 });
   assert.equal(play(u).floor, 80, "the floor never sits above the start");
   const t = E.target(sess(freshDrill("ladder121")));
@@ -671,7 +671,7 @@ test("the ladder: fixing a dart scores the visit again; a dart after a bust come
 
 test("Two-Dart Finishes: the range, the order, and a try of two darts scored in parts", () => {
   const d = E.drillOf("twodart");
-  assert.deepEqual(E.cleanSettings(d, {}), { from: 61, to: 70, order: "up", rounds: 1 });
+  assert.deepEqual(E.cleanSettings(d, {}), { from: 61, to: 70, order: "up", rounds: 1, visit: "3" });
   assert.equal(E.cleanSettings(d, { order: "sideways" }).order, "up");
   const u = freshDrill("twodart");
   assert.deepEqual(play(u).queue, [61, 62, 63, 64, 65, 66, 67, 68, 69, 70]);
@@ -773,7 +773,7 @@ test("the registry order and the categories of the scoring drills", () => {
 
 test("Triple 20 Marathon: the darts to a set number of triples; the last triple ends the drill mid-visit", () => {
   const d = E.drillOf("marathon");
-  assert.deepEqual(E.cleanSettings(d, {}), { number: "20", need: 10 });
+  assert.deepEqual(E.cleanSettings(d, {}), { number: "20", need: 10, visit: "3" });
   assert.equal(d.pbKey(E.cleanSettings(d, { number: "19", need: 5 })), "marathon:19:5");
   const u = freshDrill("marathon", { need: 3 });
   let t = E.target(sess(u));
@@ -827,7 +827,7 @@ test("Triple 20 Marathon: the darts to a set number of triples; the last triple 
 
 test("Big Triples: darts per number at each triple in turn; the count for each number", () => {
   const d = E.drillOf("bigtriples");
-  assert.deepEqual(E.cleanSettings(d, {}), { numbers: "20 19 18 17", per: 9 });
+  assert.deepEqual(E.cleanSettings(d, {}), { numbers: "20 19 18 17", per: 9, visit: "3" });
   assert.equal(play(freshDrill("bigtriples", { per: 10 })).per, 9, "darts per number come in visits of 3");
   const u = freshDrill("bigtriples", { numbers: "20 19", per: 3 });
   assert.equal(d.pbKey(sess(u).meta.settings), "bigtriples:3:20-19");
@@ -862,7 +862,7 @@ test("Big Triples: darts per number at each triple in turn; the count for each n
 
 test("Game of 9: nine darts at the whole number, a pass mark to move on, the darts for the run", () => {
   const d = E.drillOf("gameof9");
-  assert.deepEqual(E.cleanSettings(d, {}), { pass: 7, bullPass: 4, maxTries: 6 });
+  assert.deepEqual(E.cleanSettings(d, {}), { pass: 7, bullPass: 4, maxTries: 6, visit: "3" });
   const u = freshDrill("gameof9");
   let t = E.target(sess(u));
   assert.equal(t.key, "N20");
@@ -1094,7 +1094,7 @@ test("Score More: each visit must beat the last; a visit that doesn't is a strik
   const d = E.drillOf("scoremore");
   assert.equal(d.category, "Pressure");
   assert.equal(d.input, "darts");
-  assert.deepEqual(E.cleanSettings(d, {}), { beat: "last", strikes: 3 });
+  assert.deepEqual(E.cleanSettings(d, {}), { beat: "last", strikes: 3, visit: "3" });
   const u = freshDrill("scoremore");
   let t = E.target(sess(u));
   assert.equal(t.big, "Score");
@@ -1208,6 +1208,66 @@ test("Score More, two players: a tied round puts both on the spot, and both out 
   const res = E.summarize(sess(u));
   assert.equal(res.draw, true);
   assert.equal(res.winner, null);
+});
+
+// ---- A handful of darts before you pull them out (2026-11-28) ----------------------------------------------
+test("a handful (up to 12): Bob's 27 takes every 3 darts as a visit without a pull-out; the take-out fills only the last visit", () => {
+  const d = E.drillOf("bobs27");
+  assert.equal(d.handful, true);
+  assert.equal(E.cleanSettings(d, {}).visit, "3", "3 unless chosen: the usual visit");
+  const u = fresh({ visit: "12" });
+  assert.equal(E.handfulOf(sess(u)), 12);
+  assert.equal(E.cameraVisitDarts(sess(u), T0 + 1), 12, "the station is asked for 12");
+  // D1: hit, miss, miss. The next dart is D2's first, with no pull-out.
+  cam(u, "D1", 1, "D"); cam(u, "S1", 1, "S");
+  let r = cam(u, "S20", 20, "S");
+  assert.ok(r.scored);
+  assert.match(r.message, /Next, D2\.$/);
+  let v = E.boardView(sess(u));
+  assert.equal(v.pullOut, false, "darts still to come: no pulling out");
+  assert.equal(v.target, "D2");
+  r = cam(u, "D2", 2, "D");
+  assert.equal(r.effect.kind, "hit", "the 4th dart is D2's");
+  cam(u, "D2", 2, "D"); cam(u, "S2", 2, "S");
+  cam(u, "S3", 3, "S"); cam(u, "S3", 3, "S"); cam(u, "S3", 3, "S");
+  assert.equal(E.target(sess(u)).key, "D4");
+  // Two darts at D4, then the darts come out: the third is a miss at D4 only.
+  cam(u, "S4", 4, "S"); cam(u, "D4", 4, "D");
+  const out = E.cameraTakeout(u, sess(u), takeout(11), T0 + 5000);
+  assert.equal(out.unseen, 1);
+  assert.deepEqual(play(u).visits.map((x) => x.hits), [1, 2, 0, 1]);
+  assert.equal(sess(u).cam.inBoard, 0);
+  // Undo takes back one visit at a time, as ever.
+  E.undoStep(u, sess(u), T0 + 6000);
+  assert.equal(E.target(sess(u)).key, "D4");
+});
+
+test("a handful: a checkout ends a visit early; the rest of its darts don't count, then the next visit; past the handful, pull them out", () => {
+  const u = freshDrill("ladder121", { visit: "12", start: 40, floor: 40, visits: 1, attempts: 5 });
+  assert.equal(E.target(sess(u)).remaining, 40);
+  let r = E.cameraDart(u, sess(u), dart("D20", 20, "D"), T0 + 1000); // game shot on dart 1
+  assert.ok(r.scored && r.scored.visit.out);
+  assert.match(r.message, /The rest of this visit doesn't count, then 41\./);
+  let v = E.boardView(sess(u));
+  assert.equal(v.pullOut, false);
+  assert.equal(v.label, "2 darts don't count, then");
+  r = E.cameraDart(u, sess(u), dart("S5", 5, "S"), T0 + 2000);
+  assert.equal(r.effect.kind, "spare");
+  r = E.cameraDart(u, sess(u), dart("S5", 5, "S"), T0 + 3000);
+  assert.equal(r.effect.kind, "spare");
+  assert.match(r.message, /Next, 41\./);
+  r = E.cameraDart(u, sess(u), dart("S1", 1, "S"), T0 + 4000);
+  assert.notEqual(r.effect.kind, "spare", "the 4th dart starts the visit at 41");
+  assert.equal(sess(u).cam.visit.t.remaining, 41);
+  // Up to 6: the 7th dart since the take-out is not counted (the station reads it as a hand anyway).
+  const w = freshDrill("bigtriples", { visit: "6" });
+  for (let i = 0; i < 6; i += 1) E.cameraDart(w, sess(w), dart("S20", 20, "S"), T0 + i);
+  assert.equal(play(w).visits.length, 2);
+  assert.equal(E.boardView(sess(w)).pullOut, true, "the handful is full: pull them out");
+  assert.equal(E.cameraDart(w, sess(w), dart("T20", 20, "T"), T0 + 99).effect.kind, "spare");
+  // Two players and the warm-ups have no handful setting of this kind.
+  assert.equal(E.drillOf("scoremore2").handful, undefined);
+  assert.equal(E.drillOf("warmup").handful, undefined);
 });
 
 test("no drill keeps a list inside a list in its state (Firestore refuses to save one)", () => {

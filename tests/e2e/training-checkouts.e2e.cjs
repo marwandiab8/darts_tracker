@@ -76,7 +76,7 @@ const { check, failed } = H.checker();
     await computer.waitForSelector("#startBtn", { state: "visible", timeout: 15000 });
     check(await computer.$eval("#drillHead", (e) => e.textContent) === "121 Checkout Ladder", "the computer shows the drill card for the ladder (from ?drill=)");
     const settingIds = await computer.$$eval("#settings input, #settings select", (els) => els.map((e) => e.id));
-    check(settingIds.join(",") === "set_start,set_floor,set_visits,set_attempts", "the ladder's settings: " + settingIds.join(","));
+    check(settingIds.join(",") === "set_start,set_floor,set_visits,set_attempts,set_visit", "the ladder's settings: " + settingIds.join(","));
     await computer.click("#startBtn");
     await H.sleep(1500);
     let p = await page(computer);

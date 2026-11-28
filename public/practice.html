@@ -225,6 +225,9 @@
   .compact .kp-value.darts { font-size: 22px; }
   .compact.card, .compact .card { padding: 12px; }
   .entry-toggle.below { margin: 10px 0 0; flex-wrap: wrap; }
+  .entry-toggle .handful { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); }
+  .entry-toggle .handful.hidden { display: none; }
+  .entry-toggle .handful select { width: auto; min-height: 38px; padding: 4px 8px; }
   /* The Press Enter switch is a setting, so it is outlined; the Enter button below is the solid one. */
   .entry-toggle #confirmToggle[aria-pressed="true"] { background: transparent; color: var(--accent); border-color: var(--accent); }
   .entry-toggle #cameraToggle[aria-pressed="true"] { background: transparent; color: var(--good); border-color: var(--good); }
@@ -431,6 +434,7 @@
             <button type="button" class="secondary" id="entryKeypad" aria-pressed="false">Keypad</button>
             <button type="button" class="secondary" id="confirmToggle" aria-pressed="false" title="When on, your turn only passes to the bot when you press Enter">Press Enter: off</button>
             <button type="button" class="secondary hidden" id="cameraToggle" aria-pressed="false" title="Let the cameras by the board enter your darts (set them up on the Cameras page)">Camera: off</button>
+            <label class="handful hidden" id="handfulWrap" title="Darts you throw before pulling them out: every 3 are one of your visits, as if you had pulled them out (the cameras are told)">Pull out after <select id="handfulPick" aria-label="Darts before you pull them out"><option value="3">3</option><option value="6">6</option><option value="9">9</option><option value="12">12</option></select></label>
           </div>
           <div class="cam-status hidden" id="camStatus" aria-live="polite"></div>
           <div class="controls">
@@ -510,7 +514,7 @@
      Cache-Control: no-cache (a real, previously-seen failure mode - see docs/bot-practice.md) is
      still forced to fetch the matching engine instead of silently pairing a new page with a stale
      one, which throws inside announce()'s catch-all and looks like "no sound at all". -->
-<script src="practice-engine.js?v=15"></script>
+<script src="practice-engine.js?v=16"></script>
 <script src="board-mode.js?v=8"></script>
 <script src="practice-timer.js?v=2"></script>
 <script src="players.js?v=1"></script>
@@ -1591,7 +1595,7 @@
     game = limit ? E.createGame({ kind: "x01", startScore: 501, doubleOut: true, limit, limitAuto: settings.dartLimit === "auto" })
       : E.createGame({ kind: settings.kind, startScore: settings.startScore, doubleOut: settings.doubleOut, first: series ? series.nextFirst : first, bot: settings.opponent !== "human" ? botForNewGame() : null });
     if (bullUp) E.startBullUp(game);
-    gameId = newGameId(); over = null; camDarts = []; camHold = E.cleanHold(null);
+    gameId = newGameId(); over = null; camDarts = []; camHold = E.cleanHold({ handful: settings.opponent === "human" ? 3 : handful() });
     startedAt = Date.now(); reviewing = false; lastMessage = ""; pendingRecord = null;
     timer = T.start(startedAt);
     showGame();
@@ -1612,7 +1616,7 @@
     const limitLeg = was && E.isLimitGame(was) ? E.gameOptions(was) : series.limit ? { kind: "x01", startScore: 501, doubleOut: true, limit: series.limit, limitAuto: !!series.limitAuto } : null;
     game = limitLeg ? E.createGame(limitLeg)
       : E.createGame({ kind: settings.kind, startScore: settings.startScore, doubleOut: settings.doubleOut, first: series.nextFirst, bot: !versus() ? (game && game.bot) || botForNewGame() : null });
-    gameId = newGameId(); over = null; camDarts = []; camHold = E.cleanHold(null);
+    gameId = newGameId(); over = null; camDarts = []; camHold = E.cleanHold({ handful: versus() ? 3 : camHold.handful });
     startedAt = Date.now(); reviewing = false; lastMessage = ""; pendingRecord = null;
     timer = T.start(startedAt);
     store.remove(SERIES_KEY);
@@ -1942,6 +1946,7 @@
     if (!game) return;
     renderScoreboard(); renderLog(); renderStatus(); renderControls(); renderEntry(); drawGameBoard();
     syncCamera();
+    tellStation();
     timerView.refresh();
     holdGameHeight();
     renderBotBoard();
@@ -2154,6 +2159,8 @@
     $("cameraToggle").classList.toggle("hidden", !showCamera);
     $("cameraToggle").setAttribute("aria-pressed", String(!!settings.camera));
     $("cameraToggle").textContent = "Camera: " + (settings.camera ? "on" : "off");
+    $("handfulWrap").classList.toggle("hidden", !showCamera || !settings.camera || versus());
+    $("handfulPick").value = String(camHold.handful || 3);
     $("entryToggle").classList.toggle("hidden", !canSwitch && !showConfirm && !showCamera);
     renderCamera();
     $("entryBoard").classList.toggle("hidden", !canSwitch);
@@ -2279,6 +2286,7 @@
     cam = watcher;
     try {
       await watcher.start();
+      tellStation();
     } catch (error) {
       if (cam === watcher) cam = null;
       camFailed = true;
@@ -2317,6 +2325,23 @@
 
   let camCheckWarning = "";
   function cameraSays(text, warn) { camText = text; camWarn = !!warn; renderCamera(); }
+
+  // Darts before you pull them out (2026-11-28): this device's choice (shared with the other pages:
+  // dt_handful), kept with the game (camHold.handful) so every device reads its darts the same way.
+  // With more than 3, against the bot or the Invisible Man, every 3 darts are one of your visits (see
+  // cameraEvent in practice-engine.js), and the camera station is asked for visits of that many while
+  // the game is on this screen. Two players keep visits of 3.
+  // (Plain text in localStorage, as the other pages keep it: not through store, which keeps JSON.)
+  const handful = () => { let n = 3; try { n = Number(localStorage.getItem("dt_handful") || 3); } catch (_) { /* blocked */ } return [3, 6, 9, 12].includes(n) ? n : 3; };
+  $("handfulPick").addEventListener("change", (e) => {
+    try { localStorage.setItem("dt_handful", e.target.value); } catch (_) { /* blocked */ }
+    if (game && !versus()) { camHold.handful = E.cleanHold({ handful: e.target.value }).handful; persistGame(); }
+    render();
+  });
+  function tellStation() {
+    if (!cam || !cam.expect || document.visibilityState === "hidden") return;
+    cam.expect(game && !game.winner && !reviewing && !versus() ? camHold.handful || 3 : 3);
+  }
 
   // A camera event goes in by the game's camera rules (practice-engine.js, cameraEvent): a dart
   // during your visit goes in where it landed; a dart the cameras couldn't read holds the darts after
@@ -2358,7 +2383,15 @@
     // Two players: the visit is over and its darts are out, and the next player has thrown before the
     // turn passed by itself (they throw as soon as the board is clear): it passes now, so the dart is theirs.
     if ((versus() || solo()) && ev.k !== "o" && game.visitDone && !game.winner && !camHold.after && passTimer && !editing) passTurn();
-    const out = E.cameraEvent(game, camHold, ev, mine, missPosition);
+    // A handful (more than 3 darts before pulling them out): a dart after your visit is your next visit's.
+    // The turn passes now (without waiting for the pull-out or Enter), and the dart is kept for your turn.
+    // Not one of the rest of a visit a bust ended early (camHold.spare): those don't count.
+    let mineNow = mine;
+    if (!versus() && camHold.handful > 3 && ev.k !== "o" && game.visitDone && !game.winner && !(camHold.spare > 0) && !editing && humanTurn()) {
+      passTurn();
+      mineNow = humanTurn() && !botBusy && !botGoing() && !game.visitDone;
+    }
+    const out = E.cameraEvent(game, camHold, ev, mineNow, missPosition);
     if (out.length === 1 && out[0].t === "none") { persistGame(); return cameraSays("Camera on: watching the board."); }
     applyCamera(out);
     persistGame();
@@ -2497,6 +2530,7 @@
     if (game.winner) { finishGame(game.winner === "player" ? "won" : "lost"); return; }
     persistGame(); render();
     if (!versus() && !solo()) runBot();
+    else if (solo() && camHold.queue.length && humanTurn()) applyCamera(E.releaseHold(game, camHold, missPosition)); // a handful: your next visit's darts
   }
 
   // The bot throws one dart at a time so the darts can be watched landing.

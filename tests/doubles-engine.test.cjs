@@ -570,3 +570,29 @@ test("board: undo records leave the visit (and its snapshot) out, so they stay s
   assert.equal(out.record.prevCam.visit, undefined);
   assert.ok(JSON.stringify(u.undoStack).length < 2000);
 });
+
+test("a handful (up to 12): every 3 darts are a try without a pull-out; after an early hit the rest of the 3 don't count; full, pull them out", () => {
+  const u = fresh();
+  bm(u, dbl(1)); // D1 on dart 1
+  let v = E.boardView(u.activeSession, 12);
+  assert.equal(v.target, "D2");
+  assert.equal(v.pullOut, false, "room for more: no pulling out");
+  assert.equal(v.label, "2 darts don't count, then");
+  assert.equal(E.boardView(u.activeSession, 3).pullOut, true, "visits of 3: pull them out, as before");
+  bm(u, single(2)); bm(u, single(2)); // the rest of that visit
+  bm(u, dbl(2)); // dart 4: D2 on its first dart
+  assert.equal(cur(u), "D3");
+  assert.equal(d(u, "D2").hitDart, 1);
+  assert.equal(bm(u, outside(17)).change.effect.kind, "spare", "darts 5 and 6: the rest of D2's visit");
+  bm(u, outside(17));
+  for (let i = 0; i < 3; i += 1) bm(u, outside(17)); // D3 missed with darts 7 to 9
+  assert.equal(d(u, "D3").attempts, 1);
+  assert.equal(cur(u), "D4");
+  for (let i = 0; i < 3; i += 1) bm(u, outside(17)); // D4 missed with darts 10 to 12
+  assert.equal(d(u, "D4").attempts, 1);
+  assert.equal(u.activeSession.cam.inBoard, 12);
+  assert.equal(E.boardView(u.activeSession, 12).pullOut, false);
+  // Pulled out after 12: the cam starts afresh.
+  bmOut(u, 12);
+  assert.equal(u.activeSession.cam.inBoard, 0);
+});
