@@ -1044,6 +1044,12 @@
     emptyRefreshMs: 15000,
   };
 
+  // log2 of a pixel's brightness (its three channels added up, 0 to 765), looked up rather than
+  // worked out: gainOf takes it for thousands of pixels per camera, several times every tick.
+  const LOG2_SUM = new Float64Array(766);
+  for (let v = 1; v < LOG2_SUM.length; v += 1) LOG2_SUM[v] = Math.log2(v);
+  const log2Sum = (v) => (v === (v | 0) && v >= 0 && v < 766 ? LOG2_SUM[v] : Math.log2(v));
+
   // Brightness drift between two frames (the camera adjusting its exposure, a cloud): the middle
   // value of new/old brightness over a sample of the board, so a hand over part of it barely counts.
   function gainOf(ref, cur, view) {
@@ -1054,7 +1060,7 @@
       const i = idx[k] << 2;
       const a = ref[i] + ref[i + 1] + ref[i + 2], b = cur[i] + cur[i + 1] + cur[i + 2];
       if (a < 45 || b < 45) continue;
-      const bin = Math.round((Math.log2(b / a) + 1.5) * 32);
+      const bin = Math.round((log2Sum(b) - log2Sum(a) + 1.5) * 32);
       hist[Math.max(0, Math.min(96, bin))] += 1;
       n += 1;
     }

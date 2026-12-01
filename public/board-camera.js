@@ -1322,7 +1322,8 @@
       let notesUnsub = null, queue = Promise.resolve(), timer = null, busyLearning = false, shown = "";
       const notes = () => ref.collection("notes");
       const lastRun = () => { try { return JSON.parse(localStorage.getItem(RUN_KEY) || "null") || { samples: 0, corrected: 0 }; } catch (_) { return { samples: 0, corrected: 0 }; } };
-      const saveRun = (c) => { try { localStorage.setItem(RUN_KEY, JSON.stringify({ samples: c.samples, corrected: c.corrected, at: Date.now() })); } catch (_) { /* private mode */ } };
+      // `started`: when the run began, so darts noted while it ran count for the next one.
+      const saveRun = (c, started) => { try { localStorage.setItem(RUN_KEY, JSON.stringify({ samples: c.samples, corrected: c.corrected, at: Date.now(), started })); } catch (_) { /* private mode */ } };
       const tell = (extra) => BL.counts().then((c) => onLearn(Object.assign({ learned: doc && doc.setup && doc.setup.learned, last: doc && doc.setup && doc.setup.learning }, c, extra))).catch(() => {});
 
       // What a dart was read from: each camera's crop before and after it, and the views' calibrations.
@@ -1394,12 +1395,15 @@
         return { floor: levels ? thresholdFloor(levels) : inUse, levels };
       }
 
-      // Learns when there is something new to learn from: three more corrected darts, or thirty more darts.
+      // Learns when there is something new to learn from: three more corrected darts, or thirty more
+      // darts, noted since the last run began (BoardLearn.worthLearning), with darts read right to check against.
       async function run(force) {
         if (busyLearning || !running) return;
-        const c = await BL.counts(), before = lastRun();
+        const all = await BL.allSamples(), before = lastRun();
+        const c = { samples: all.length, corrected: all.filter((r) => r.outcome !== "kept").length };
         if (c.samples < BL.MIN_DARTS) return;
-        if (!force && c.corrected - before.corrected < 3 && c.samples - before.samples < 30) return;
+        if (!force && !BL.worthLearning(BL.newSince(all, before.started || before.at))) return;
+        const started = Date.now();
         busyLearning = true;
         tell({ state: "learning", pass: 1, dart: 0, of: c.samples });
         try {
@@ -1408,7 +1412,7 @@
           // The kept darts would always like a finer threshold; the live cameras' noise says how fine it may be.
           const { floor, levels } = await floorNow(current);
           const result = await inWorker(current, floor);
-          saveRun(c);
+          saveRun(c, started);
           const use = BL.better(result);
           const summary = { at: Date.now(), n: result.n, corrected: result.corrected, right: result.right, was: result.was, used: use, changed: use ? result.changed : [], floor, noise: levels || null, forced: !!result.forced };
           const update = { setup: { learning: summary } };

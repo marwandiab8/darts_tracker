@@ -52,6 +52,52 @@ test("a change is used only with enough darts, when it reads clearly more of the
   assert.equal(L.better(null), false);
 });
 
+// The kept darts' records, as the store holds them (the pictures left out).
+const records = (n, outcome, from, step = 1000) => Array.from({ length: n }, (_, k) => ({ seq: from + k, at: from + k * step, outcome }));
+
+test("the store keeps room for darts read right: the newest of them up to half, the newest corrected darts in the rest", () => {
+  // As on Nov 22, 2026: 160 corrected darts already in, and darts read right coming in.
+  const fixed = records(160, "corrected", 1000), kept = records(30, "kept", 900000);
+  let plan = L.trimPlan(fixed.concat(kept));
+  assert.equal(plan.kept, 30, "every dart read right stays");
+  assert.equal(plan.corrected, 130, "the oldest corrected darts make room");
+  assert.ok(plan.drop.every((r) => r.outcome === "corrected" && r.at < fixed[30].at), "only the oldest corrected darts go");
+  // Plenty of both: half each, the newest of each.
+  plan = L.trimPlan(records(200, "corrected", 1000).concat(records(200, "kept", 900000)));
+  assert.equal(plan.kept, 80);
+  assert.equal(plan.corrected, 80);
+  assert.equal(plan.samples, 160);
+  assert.ok(plan.drop.filter((r) => r.outcome === "kept").every((r) => r.at < 900000 + 120 * 1000), "the oldest darts read right go");
+  // Few corrected darts: the darts read right still stop at half, the rest is room to spare.
+  plan = L.trimPlan(records(10, "corrected", 1000).concat(records(200, "kept", 900000)));
+  assert.equal(plan.kept, 80);
+  assert.equal(plan.corrected, 10);
+  // Under the limit, nothing goes.
+  assert.equal(L.trimPlan(records(20, "corrected", 1).concat(records(20, "kept", 500))).drop.length, 0);
+});
+
+test("learning runs on darts noted since the last run, though the store is full and its size no longer grows", () => {
+  const lastRunStarted = 400000; // 39 darts read right noted after it
+  // A full store (80 corrected, 80 read right), where only the newest are new since the last run.
+  const store = records(80, "corrected", 1000, 5000).concat(records(80, "kept", 200000, 5000));
+  const fresh = L.newSince(store, lastRunStarted);
+  assert.equal(fresh.samples, store.filter((r) => r.at > lastRunStarted).length);
+  assert.equal(fresh.kept, 80);
+  assert.equal(L.worthLearning(fresh), true, "thirty or more darts since the last run");
+  assert.equal(L.worthLearning(L.newSince(store, 10 ** 9)), false, "nothing new since");
+  // Three corrected darts since the last run are enough on their own.
+  const three = records(80, "kept", 1000).concat(records(3, "corrected", 2000000));
+  assert.equal(L.worthLearning(L.newSince(three, 1500000)), true);
+  assert.equal(L.worthLearning(L.newSince(three.slice(0, 82), 1500000)), false, "two are not");
+  // Never with fewer than 30 darts read right to check new settings against (Nov 22: none at all).
+  const onlyFixed = records(160, "corrected", 1000);
+  assert.equal(L.worthLearning(L.newSince(onlyFixed, 0)), false);
+  assert.equal(L.worthLearning(L.newSince(records(80, "corrected", 1000).concat(records(29, "kept", 900000)), 0)), false, "29 are not enough");
+  assert.equal(L.worthLearning(L.newSince(records(80, "corrected", 1000).concat(records(30, "kept", 900000)), 0)), true);
+  // A run from before Nov 30, 2026 saved no start: its end does.
+  assert.equal(L.newSince(store, undefined).samples, 160);
+});
+
 test("reading the darts again: each option set's score", async () => {
   const samples = darts();
   const { right, n, wrong } = await L.scoreSets([Object.assign({}, L.BASE), Object.assign({}, L.BASE, { threshold: 120 })], samples);

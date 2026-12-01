@@ -182,23 +182,46 @@
   const putSample = (record) => tx("readwrite", (s) => { s.put(record); });
   const getSample = (seq) => tx("readonly", (s) => asPromise(s.get(seq)));
   const allSamples = () => tx("readonly", (s) => asPromise(s.getAll()));
-  // Keeps the store to MAX_SAMPLES: the oldest darts that were read right go first (the corrected
-  // ones are what it learns most from), and kept darts are at most MAX_KEPT_SHARE of it.
+  // Which darts the store lets go of to stay at `max`: the newest darts that were read right, up to
+  // `keptShare` of it, and the newest corrected darts in the rest (and in whatever room the others
+  // leave). The darts read right are what keeps learning honest: settings that put the corrected darts
+  // right must not lose them. Until Nov 30, 2026 the corrected darts came first and could fill all of
+  // it, and from Nov 22 they did: 160 of them and not one dart read right, so the darts read right were
+  // let go of as soon as they came in.
+  function trimPlan(all, max = MAX_SAMPLES, keptShare = MAX_KEPT_SHARE) {
+    const byAge = all.slice().sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
+    const kept = byAge.filter((r) => r.outcome === "kept"), fixed = byAge.filter((r) => r.outcome !== "kept");
+    const keepKept = Math.min(kept.length, Math.floor(max * keptShare));
+    const keepFixed = Math.min(fixed.length, max - keepKept);
+    const drop = kept.slice(0, kept.length - keepKept).concat(fixed.slice(0, fixed.length - keepFixed));
+    return { drop, samples: keepKept + keepFixed, kept: keepKept, corrected: keepFixed };
+  }
   async function trimSamples() {
-    const all = (await allSamples()).sort((a, b) => a.at - b.at);
-    const kept = all.filter((r) => r.outcome === "kept"), fixed = all.filter((r) => r.outcome !== "kept");
-    const drop = [];
-    const keepKept = Math.max(0, Math.min(kept.length, Math.floor(MAX_SAMPLES * MAX_KEPT_SHARE), MAX_SAMPLES - Math.min(fixed.length, MAX_SAMPLES)));
-    drop.push(...kept.slice(0, kept.length - keepKept));
-    const keepFixed = MAX_SAMPLES - keepKept;
-    if (fixed.length > keepFixed) drop.push(...fixed.slice(0, fixed.length - keepFixed));
-    if (drop.length) await tx("readwrite", (s) => { drop.forEach((r) => s.delete(r.seq)); });
-    return { samples: all.length - drop.length, corrected: Math.min(fixed.length, keepFixed), dropped: drop.length };
+    const plan = trimPlan(await allSamples());
+    if (plan.drop.length) await tx("readwrite", (s) => { plan.drop.forEach((r) => s.delete(r.seq)); });
+    return { samples: plan.samples, corrected: plan.corrected, dropped: plan.drop.length };
   }
   async function counts() {
     const all = await allSamples();
     return { samples: all.length, corrected: all.filter((r) => r.outcome !== "kept").length };
   }
+
+  // What there is to learn from since learning last ran (`since`: when that run started, in ms): the
+  // darts noted after it, and how many of those were corrected; and how many darts read right the store
+  // holds. The store stays at a fixed size, so once it is full its counts no longer grow: comparing
+  // them with the last run's (as it did until Nov 30, 2026) never found anything new again, and nothing
+  // was learned after Nov 22 although some 2,000 darts were noted.
+  function newSince(all, since) {
+    const after = Number(since) || 0;
+    const fresh = all.filter((r) => (Number(r.at) || 0) > after);
+    return { samples: fresh.length, corrected: fresh.filter((r) => r.outcome !== "kept").length, kept: all.filter((r) => r.outcome === "kept").length };
+  }
+
+  // Whether to learn now: 3 more corrected darts or 30 more darts since the last run, and enough darts
+  // read right in the store (MIN_KEPT) to check new settings against, so that settings putting a few
+  // corrections right at the cost of darts read right can't win. `fresh` is newSince's answer.
+  const MIN_KEPT = 30;
+  const worthLearning = (fresh) => !!fresh && fresh.kept >= MIN_KEPT && (fresh.corrected >= 3 || fresh.samples >= 30);
 
   // A crop's pixels as a picture that gives back exactly those pixels (on the station page, which has
   // them when a dart is read). Lossless WebP is much smaller than PNG; the first one is decoded again
@@ -275,6 +298,6 @@
 
   return {
     SEARCH, KEYS, BASE, MIN_DARTS, defaults, pick, cleanLearned, variations, thresholdFrom, readWith, scoreSets, learn, better, needed,
-    openDb, putSample, getSample, allSamples, trimSamples, counts, toImage, fromImage, viewsFor, decode,
+    openDb, putSample, getSample, allSamples, trimPlan, trimSamples, counts, newSince, worthLearning, toImage, fromImage, viewsFor, decode,
   };
 });

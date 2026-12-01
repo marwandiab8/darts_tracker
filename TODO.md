@@ -1,5 +1,25 @@
 # Where we left off (darts tracker)
 
+## Cameras after they were moved (2026-11-30; committed and deployed Dec 1)
+
+Marwan moved the two board cameras on Nov 30 and found the reads slow and off. Checked that night (details in
+`docs/camera-scoring.md`, "How long a dart takes" and "Stuck from Nov 22 to Nov 30"):
+
+- The station re-found the board by itself; both outlines sit on the wires. 27 darts checked against the
+  cameras' pictures with the darts in were all read where they were.
+- From the board to the iPad's tracker is about 1 s, as before: 0.5 to 0.7 s for the dart to hold still,
+  about 0.18 s to read it, 0.27 s to reach the iPad.
+- Reads get less sure as the board fills (visits of 12 since Nov 28): 13% low-confidence for the first 3
+  darts, 30% for the 10th to 12th.
+- Learning had been stuck since Nov 22 (the store full of corrections, and a trigger that never fired once
+  it was full).
+
+Committed and deployed (hosting) on Dec 1, 2026: `gainOf` looks its logarithms up (a dart is
+read in about 0.12 s instead of 0.18 s, same results), and learning keeps half its store for darts read right
+and runs on darts noted since its last run (tests in `tests/board-learn.test.cjs`). Not done, to decide: checking
+the cameras 15 or 20 times a second (saves about 0.15 s, but the hand and take-out rules are tuned at 10); the
+bull (Camera 2 read bull darts as 5, 19, 18 that night).
+
 Last updated 2026-11-14 (the DartCounter section; the rest is from 2026-09-27). Project `dartstracker2026`, site https://dartstracker2026.web.app, repo `marwandiab8/darts_tracker`. Everything below is committed and pushed except the DartCounter files (`functions/dartcounter.js` and its test, `scripts/set-dartcounter-token.sh`, `scripts/dartcounter-sync-status.sh`, `docs/dartcounter-sync.md`, and the matching edits to `functions/index.js`, `firestore.rules` and `docs/time-left-sync.md`).
 
 ## What is live
