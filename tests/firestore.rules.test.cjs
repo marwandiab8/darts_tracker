@@ -471,14 +471,28 @@ test("camera station documents with the wrong shape are refused", async () => {
   const db = asUser(me);
   await assertFails(setDoc(doc(db, "cameraStations", me), station({ uid: other })));
   await assertFails(setDoc(doc(db, "cameraStations", me), station({ extra: 1 })));
-  await assertFails(setDoc(doc(db, "cameraStations", me), station({ setup: { cameras: [{}, {}, {}] } })));
+  await assertFails(setDoc(doc(db, "cameraStations", me), station({ setup: { cameras: [{}, {}, {}, {}] } })), "at most three cameras");
   await assertFails(setDoc(doc(db, "cameraStations", me), station({ station: "online" })));
   await assertFails(setDoc(doc(db, "cameraStations", me), { ask: { still: "x" } }), "a new station needs its owner");
-  await assertFails(setDoc(doc(db, "cameraStations", me, "stills", "2"), { jpeg: "x", width: 1, height: 1 }));
+  await assertFails(setDoc(doc(db, "cameraStations", me, "stills", "3"), { jpeg: "x", width: 1, height: 1 }), "no fourth camera's picture");
+  await assertFails(setDoc(doc(db, "cameraStations", me, "stills", "x"), { jpeg: "x", width: 1, height: 1 }));
   await assertFails(setDoc(doc(db, "cameraStations", me, "stills", "0"), { jpeg: "x".repeat(900001), width: 1, height: 1 }));
   await assertFails(setDoc(doc(db, "cameraStations", me, "stills", "0"), { jpeg: "x", width: 1, height: 1, script: "y" }));
   await assertFails(setDoc(doc(db, "cameraStations", me, "events", "other"), { seq: 1, events: [], updated: 1 }));
   await assertFails(setDoc(doc(db, "cameraStations", me, "events", "latest"), { seq: 1, events: Array(21).fill({ type: "dart" }), updated: 1 }));
+});
+
+test("a camera station can have three cameras, and a picture from each", async () => {
+  const db = asUser(me);
+  const cal = { H: [1, 0, 0, 0, 1, 0, 0, 0, 1], width: 1280, height: 720 };
+  const three = [0, 1, 2].map((i) => ({ deviceId: "dev-" + i, label: "OV9732", cal }));
+  await assertSucceeds(setDoc(doc(db, "cameraStations", me), station({ setup: { version: 1, cameras: three } })));
+  for (const i of ["0", "1", "2"]) {
+    await assertSucceeds(setDoc(doc(db, "cameraStations", me, "stills", i), { jpeg: "data:image/jpeg;base64,AAAA", width: 1280, height: 720, label: "OV9732", taken: 1, for: "abc" }));
+  }
+  await assertFails(getDoc(doc(asUser(other), "cameraStations", me, "stills", "2")), "the third picture is the owner's only, like the others");
+  // Back to two (the third unplugged and dropped) is fine too.
+  await assertSucceeds(setDoc(doc(db, "cameraStations", me), station({ setup: { version: 1, cameras: three.slice(0, 2) } })));
 });
 
 test("the live draft can carry the darts thrown at each number (misses included)", async () => {
