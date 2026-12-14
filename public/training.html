@@ -589,7 +589,12 @@
   $("undoBtn").onclick = doUndo;
   $("resultUndoBtn").onclick = doUndo;
 
-  $("pauseBtn").onclick = () => transact((u, sess, now) => (sess && TE.pauseResume(sess, now) ? { paused: true } : null)).catch(fail);
+  // Pause/Resume says what the button showed when it was pressed: a second press before the first is in
+  // changes nothing, and Pause never starts a clock that had stopped by itself.
+  $("pauseBtn").onclick = () => {
+    const want = $("pauseBtn").dataset.want || "pause";
+    return transact((u, sess, now) => (sess && TE.pauseResume(sess, now, want) ? { paused: want === "pause" } : null)).catch(fail);
+  };
 
   // Finish: a drill with no end of its own (free throwing). It is saved like any finished drill.
   async function finish() {
@@ -795,11 +800,13 @@
       $("playHead").textContent = d.name;
       $("playSettings").textContent = TE.settingsText(d, sess.meta.settings);
       $("timer").textContent = TE.fmt(TE.elapsedMs(sess, now));
-      $("pauseBtn").textContent = paused ? "Resume" : "Pause";
-      $("timerNote").textContent = paused ? "Paused: the clock is stopped." : sess.timer.pausedBy === "idle" ? "The clock paused itself after 3 quiet minutes; the next dart starts it." : "Running: active time only.";
+      const held = TE.isHeld(sess, now);
+      $("pauseBtn").textContent = paused ? "Resume" : held ? "Go" : "Pause";
+      $("pauseBtn").dataset.want = paused || held ? "resume" : "pause";
+      $("timerNote").textContent = paused ? "Paused: the clock is stopped." : held ? "Darts out: the clock waits for your next dart (or Go)." : sess.timer.pausedBy === "idle" ? "The clock paused itself after 3 quiet minutes; the next dart starts it." : "Running: active time only.";
       $("scoreLabel").textContent = d.scoreLabel || "Score";
       $("score").textContent = d.scoreText(TE.shownPlay(sess)); // with a warm-up's darts still in the board
-      const pace = d.paceText ? d.paceText(sess.play, best, { elapsedMs: TE.elapsedMs(sess, now) }) : null;
+      const pace = d.paceText ? d.paceText(sess.play, best, TE.clockOf(sess, now)) : null;
       $("pace").textContent = pace || (best ? `Your best: ${best.key}` : "");
       $("pace").className = "pace" + (pace && /^\+/.test(pace) ? " up" : pace && /^-/.test(pace) ? " down" : "");
       const view = TE.boardView(sess, { best, now });
@@ -932,13 +939,14 @@
     const d = sess ? TE.drillOf(sess.meta.drill) : drill();
     const best = bestFor(sess);
     const res = finished ? TE.summarize(sess) : null;
-    const pace = sess && !finished && d.paceText ? d.paceText(sess.play, best, { elapsedMs: TE.elapsedMs(sess, now) }) : null;
+    const pace = sess && !finished && d.paceText ? d.paceText(sess.play, best, TE.clockOf(sess, now)) : null;
     const doneCells = res ? d.cells(sess.play, null) : [];
     const doneCols = res ? (d.cols ? d.cols(sess.play) : doneCells.length) : 21;
     board.update({
       view: sess ? TE.boardView(sess, { best, now }) : null,
       modeLabel: d.name,
       paused: !!(sess && !finished && TE.isPaused(sess, now)),
+      pauseText: sess && !finished && TE.isHeld(sess, now) ? "Go" : undefined,
       camOn: $("camToggle").checked, camDown: (watcher && watcher.down) || "",
       voiceOn: voiceWanted(),
       undoCount: sess ? TE.undoCount(st, sess) : 0,

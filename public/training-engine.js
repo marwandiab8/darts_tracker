@@ -1186,6 +1186,7 @@
       const left = wLeftNow(play, clock.elapsedMs);
       const n = play.numbers[play.stage], nx = play.numbers[play.stage + 1];
       const open = (play.visitMax || 3) > 3;
+      if (clock.held && left > 0) return `${mmss(left)} at ${wName(n)}: the clock waits for your next dart`;
       if (left <= 0) return nx ? `Time's up at ${wName(n)}: ${wName(nx)} ${open ? "once you pull your darts out" : "after this visit"}` : open ? "Time's up: pull your darts out to finish" : "Time's up: this visit is the last";
       return nx ? `${mmss(left)} at ${wName(n)}, then ${wName(nx)}` : `${mmss(left)} left${play.numbers.length > 1 ? ` at ${wName(n)}` : ""}`;
     },
@@ -1315,6 +1316,7 @@
       if (!clock || play.over) return null;
       if (!(play.minutes > 0)) return "No time limit: press Finish when you're done";
       const left = play.minutes * 60000 - clock.elapsedMs;
+      if (clock.held && left > 0) return `${mmss(left)} left: the clock waits for your next dart`;
       return left <= 0 ? "Time's up: pull your darts out to finish" : `${mmss(left)} left`;
     },
     finishNote: (play) => plural(play.darts, "dart"),
@@ -1641,12 +1643,38 @@
   const isFinished = (sess) => !!(sess && (sess.finishedAt || drillFor(sess).isOver(sess.play)));
   // Paused by you (a timer that paused itself after 3 quiet minutes starts again with the next dart).
   const isPaused = (sess, now) => !!(sess && sess.timer && PT.isPaused(sess.timer, now) && sess.timer.pausedBy === "you");
-  function pauseResume(sess, now) {
+  // Pause or Resume. `want` is what the button said when it was pressed ("pause" or "resume"), so a
+  // second press before the first is in does nothing, and Pause on a clock that stopped by itself (3
+  // quiet minutes, or held while the darts come out) pauses it rather than starting it. With no
+  // `want`, it toggles. Returns whether anything changed.
+  function pauseResume(sess, now, want) {
     if (!sess || isFinished(sess)) return false;
-    if (PT.isPaused(sess.timer, now)) PT.resume(sess.timer, now); else PT.pause(sess.timer, now);
+    const paused = isPaused(sess, now);
+    const toPause = want === "pause" ? true : want === "resume" ? false : !paused;
+    if (toPause) {
+      if (paused) return false;
+      PT.pause(sess.timer, now);
+    } else {
+      if (!PT.isPaused(sess.timer, now)) return false;
+      PT.resume(sess.timer, now);
+    }
     return true;
   }
+  // ---- the timed warm-ups' clock waits while the darts come out (Dec 14, 2026) -------------------------
+  // In a timed drill (Warm-up, Free throwing) read by the cameras, the clock counts throwing: it stops
+  // ("hold") when a visit's darts are all in and waiting to be pulled out, or at the take-out of a visit
+  // of "up to" its darts (wound back to that visit's last dart, so the walk to the board isn't counted),
+  // and goes on with the next dart that counts, or Go (Resume). So a number's minutes, and the change to
+  // the next number, never run on while you pull your darts out. By hand there is no take-out, and the
+  // clock runs as before.
+  const holds = (sess) => !!(sess && drillFor(sess).timed);
+  const isHeld = (sess, now) => !!(sess && sess.timer && PT.isPaused(sess.timer, now) && sess.timer.pausedBy === "hold");
+  function holdClock(sess, at) {
+    if (holds(sess) && !isFinished(sess)) PT.hold(sess.timer, at);
+  }
   const elapsedMs = (sess, now) => (sess && sess.timer ? PT.elapsedMs(sess.timer, now) : 0);
+  // What a timed drill's pace line is given: the active time, and whether the clock waits for a dart.
+  const clockOf = (sess, now) => ({ elapsedMs: elapsedMs(sess, now), held: isHeld(sess, now) });
   const fmt = (ms) => PT.format(ms);
   const dartsPerVisit = (d, play, t) => (d.dartsPerVisit ? d.dartsPerVisit(play, t) : 3);
   // How darts are entered by hand: "hits" or "darts" (a drill may say which for its settings: the warm-up).
@@ -1710,7 +1738,8 @@
     sess.visitNo = (sess.visitNo || 0) + 1;
     used.forEach((x, i) => { sess.throws.push(throwOf(x, t, effects[i], sess.visitNo, x.src)); });
     if (sess.throws.length > MAX_THROWS) sess.throws.splice(0, sess.throws.length - MAX_THROWS);
-    PT.activity(sess.timer, now);
+    // A visit scored doesn't start the clock by itself: a dart or a visit by hand did that already, and a
+    // take-out (or a fix) is no throw, so a pause or a hold stays as it is.
     const over = d.isOver(sess.play);
     if (over) { sess.finishedAt = now; PT.pause(sess.timer, now); }
     const next = d.target(sess.play);
@@ -1738,8 +1767,8 @@
     const wasFinished = isFinished(sess);
     restore(sess, top.cp);
     sess.cam = Object.assign(freshCam((sess.cam && sess.cam.seq) || 0), { inBoard: (sess.cam && sess.cam.inBoard) || 0 });
-    if (wasFinished && !isFinished(sess)) PT.resume(sess.timer, now);
-    PT.activity(sess.timer, now);
+    if (wasFinished && !isFinished(sess)) { PT.resume(sess.timer, now); holdClock(sess, now); }
+    else if (!isPaused(sess, now) && !isHeld(sess, now)) PT.activity(sess.timer, now); // Undo never ends a pause
     const t = target(sess);
     sess.say = { n: ((sess.say && sess.say.n) || 0) + 1, text: t ? `Undone. ${t.spoken.replace(/^the /, "The ")}.` : "Undone." };
     u.undoStack = s;
@@ -1760,6 +1789,7 @@
     if (!t) return { error: "The drill is finished." };
     const cp = snapshotFor(sess);
     const darts = Array.from({ length: 3 }, (_, i) => ({ l: i < n ? t.hitLabel : "", src: "btn" }));
+    PT.activity(sess.timer, now);
     const r = scoreVisit(sess, darts, now);
     if (r.error) return r;
     pushUndo(u, sess, cp, r.undoLabel);
@@ -1803,6 +1833,9 @@
         v.out = { darts: used, unseen: 0, handful: true };
       } else return { effect: { kind: "spare", key: v.t.key }, message: `${who}: ${describe(label)}, not counted. That visit was over: pull your darts out.` };
     }
+    // A dart that counts: throwing, so the clock runs (from a hold, or after 3 quiet minutes, too).
+    PT.activity(sess.timer, now);
+    cam.lastDartAt = now;
     if (!v || v.out) {
       v = cam.visit = { n: ((v && v.n) || 0) + 1, cp: snapshotFor(sess), t: { key: t.key, label: t.label, big: t.big, number: t.number, value: t.value, remaining: t.remaining == null ? null : t.remaining, hitLabel: t.hitLabel, rings: t.rings || null }, max: dartsPerVisit(d, sess.play, t), open: openVisit(d, sess.play), ended: false, darts: [], out: null };
     }
@@ -1816,6 +1849,7 @@
     if (visitComplete(v)) {
       scored = scoreVisit(sess, v.darts.map((x) => Object.assign({ src: x.b ? "btn" : "cam" }, x)), now);
       pushUndo(u, sess, v.cp, scored.undoLabel);
+      if (awaitingTakeout(v)) holdClock(sess, now); // all in: the clock waits while they come out
     }
     const what = e.kind === "hit" ? `${describe(label)}: ${e.out ? "game shot" : "a hit"}` : e.kind === "bust" ? `${describe(label)}: bust` : describe(label);
     const after = scored && !scored.over ? target(sess) : null;
@@ -1852,9 +1886,13 @@
     if (e.seq) cam.seq = e.seq;
     cam.inBoard = 0; // a handful is over
     const v = cam.visit;
+    // The clock stops at the last dart thrown: the walk to the board and back isn't throwing.
+    holdClock(sess, Math.min(now, Number.isFinite(cam.lastDartAt) ? cam.lastDartAt : now));
     if (!v || v.out) return { scored: null, unseen: 0, message: "Darts out." };
     if (visitComplete(v)) { v.out = { darts: num(e.darts, 0), unseen: 0 }; return { scored: null, unseen: 0, message: "Darts out." }; }
-    if (isFinished(sess) || isPaused(sess, now)) { v.out = { darts: num(e.darts, 0), unseen: 0 }; return { scored: null, unseen: 0, message: "Darts out." }; }
+    // Paused: a visit of 3 thrown in part is dropped (its missing darts weren't missed); a handful of "up
+    // to" its darts was thrown before the pause, so it is scored, and the clock stays paused.
+    if (isFinished(sess) || (isPaused(sess, now) && !v.open)) { v.out = { darts: num(e.darts, 0), unseen: 0 }; return { scored: null, unseen: 0, message: "Darts out." }; }
     // A visit of "up to" its darts ends here with the darts seen; any other, with the rest as misses.
     const unseen = v.open ? 0 : (v.max || 3) - v.darts.length;
     v.out = { darts: num(e.darts, 0), unseen };
@@ -2019,7 +2057,7 @@
     const scoredOpen = !!(v && visitComplete(v) && !v.out);
     const finished = isFinished(sess);
     const live = t && d.live ? d.live(sess.play, t, open ? open.darts.map((x) => x.e) : []) : null;
-    const clock = { elapsedMs: elapsedMs(sess, (ctx && ctx.now) || Date.now()) };
+    const clock = clockOf(sess, (ctx && ctx.now) || Date.now());
     const pace = ((ctx && ctx.best) || d.timed) && d.paceText ? d.paceText(sess.play, ctx && ctx.best, clock) : null;
     const prog = d.progress(sess.play);
     const max = t ? dartsPerVisit(d, sess.play, t) : 3;
@@ -2174,7 +2212,7 @@
 
   return {
     DRILLS, CATEGORIES, DOUBLES, UNDO_STEPS, MAX_THROWS, BOGEY, PREFERRED_ROUTES,
-    drillOf, cleanSettings, settingsText, newSession, ensureSession, target, isFinished, isPaused, pauseResume, elapsedMs, fmt, progress,
+    drillOf, cleanSettings, settingsText, newSession, ensureSession, target, isFinished, isPaused, isHeld, pauseResume, elapsedMs, clockOf, fmt, progress,
     manualVisit, manualDart, cameraDart, cameraTakeout, fixDart, undoStep, undoCount, undoStackOf, finishNow, cameraVisitDarts, inputOf, VISIT_MAX, hitsText,
     boardView, padFor, fixOptions, dartWords, summarize, historyPayload, shownPlay, pendingDarts, handfulOf, personalBest, isNewBest, historyRows, stamp, localDate,
     checkoutRoute, checkoutTable, parseRoute, routeText, routeTotal, endsOnDouble, routeValid, isBogey, canDouble, doubleFor, x01Effect,

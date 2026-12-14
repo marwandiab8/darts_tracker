@@ -355,7 +355,7 @@
         ref.voiceText.textContent = m.voiceOn ? "Voice" : "Voice off";
         ref.camera.setAttribute("aria-pressed", String(!!m.camOn));
         ref.camera.classList.toggle("down", !!(m.camOn && m.camDown));
-        ref.pause.textContent = m.paused ? "Resume" : "Pause";
+        ref.pause.textContent = m.paused ? "Resume" : m.pauseText || "Pause";
         ref.pause.disabled = !v || v.finished || m.pauseOff;
         ref.darts.textContent = m.dartsText || "";
         ref.undo.textContent = m.undoCount > 1 ? `Undo (${m.undoCount})` : "Undo";

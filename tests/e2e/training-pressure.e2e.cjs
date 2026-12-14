@@ -91,7 +91,9 @@ const { check, failed } = H.checker();
     b = await boardView();
     p = await page(computer);
     check(p.target === "19" && b.target === "19", "the visit in which the time was up moves it to the 19: " + p.target);
-    check(/^(3:00|2:5\d) at the 19s$|left at the 19s/.test(p.pace), "the 19s get their own 3 minutes: " + p.pace);
+    // Since Dec 14, 2026 the 19s' minutes wait for the take-out and the next dart (or Go): the walk isn't counted.
+    check(/^3:00 at the 19s: the clock waits for your next dart$/.test(p.pace), "the 19s get their own 3 minutes, waiting for your next dart: " + p.pace);
+    check(await computer.$eval("#pauseBtn", (e) => e.textContent) === "Go", "the button reads Go while the clock waits");
     let heard = await said();
     check(heard.some((x) => x === "The 19s now."), "the voice at the change: " + heard.slice(-2).join(" / "));
     await takeout();
