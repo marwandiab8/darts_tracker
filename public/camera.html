@@ -32,7 +32,7 @@
   select { font: inherit; color: var(--text); background: var(--chip); border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; min-height: 44px; max-width: 100%; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   .row { display: grid; grid-template-columns: 1fr; gap: 12px; }
-  @media (min-width: 760px) { .row.two { grid-template-columns: 1fr 1fr; } }
+  @media (min-width: 760px) { .row.two { grid-template-columns: 1fr 1fr; } .row.three { grid-template-columns: 1fr 1fr 1fr; } }
   .slot { border: 1px solid var(--border); border-radius: 12px; padding: 12px; min-width: 0; }
   .slot h3 { margin: 0 0 8px; font-size: 16px; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
   .slot select { width: 100%; }
@@ -121,7 +121,7 @@
       <div class="actions"><button type="button" id="accessBtn">Find my cameras</button></div>
     </div>
     <div id="pickMsg" class="msg hidden" role="alert"></div>
-    <div class="row two hidden" id="slots">
+    <div class="row three hidden" id="slots">
       <div class="slot" data-slot="0">
         <h3>Camera 1 <span class="tag" id="tag0">Not set up</span></h3>
         <select id="sel0" aria-label="Camera 1"></select>
@@ -133,6 +133,12 @@
         <select id="sel1" aria-label="Camera 2"></select>
         <video id="prev1" muted playsinline></video>
         <div class="busy hidden" id="busy1">This camera is being watched in "Try it" below.</div>
+      </div>
+      <div class="slot" data-slot="2">
+        <h3>Camera 3 <span class="tag" id="tag2">Optional</span></h3>
+        <select id="sel2" aria-label="Camera 3"></select>
+        <video id="prev2" muted playsinline></video>
+        <div class="busy hidden" id="busy2">This camera is being watched in "Try it" below.</div>
       </div>
     </div>
     <p class="muted hidden" id="obsHint" style="font-size:13px;">Using OBS? While OBS is open it has the cameras, and the browser can't use them. Either close OBS, or choose "OBS Virtual Camera" for both cameras and calibrate each half of its picture (one board each side).</p>
@@ -219,7 +225,7 @@
   let setup = C.load();
   let cameras = []; // plugged in now
   // Per slot: what is chosen, its preview, the still being calibrated and the points on it.
-  const slots = [0, 1].map((i) => {
+  const slots = Array.from({ length: C.MAX_CAMERAS }, (_, i) => i).map((i) => {
     const saved = setup.cameras[i] || null;
     return { i, deviceId: saved ? saved.deviceId : "", label: saved ? saved.label : "", stream: null, video: $("prev" + i), still: null, points: saved && saved.cal ? saved.cal.points.slice() : P.map(() => null), cal: saved ? saved.cal : null, saved: !!(saved && saved.cal) };
   });
@@ -635,7 +641,7 @@
     if (!slot.cal) return;
     slot.saved = true;
     persist();
-    $("calSaved").textContent = `Saved ${mode === "station" ? "to your account " : ""}for ${slot.label ? `"${slot.label}"` : "this camera"}${mode === "station" ? ` (Camera ${slot.i + 1})` : ""}.` + (slots.some((s) => s.deviceId && !s.saved) ? " Now the other camera." : mode === "station" ? " The station uses it straight away. Try it below." : " Try it below.");
+    $("calSaved").textContent = `Saved ${mode === "station" ? "to your account " : ""}for ${slot.label ? `"${slot.label}"` : "this camera"}${mode === "station" ? ` (Camera ${slot.i + 1})` : ""}.` + (slots.some((s) => s.deviceId && !s.saved) ? ` Now ${slots.filter((s) => s.deviceId && !s.saved).length > 1 ? "the other cameras" : "the other camera"}.` : mode === "station" ? " The station uses it straight away. Try it below." : " Try it below.");
     const other = slots.find((s) => s.deviceId && !s.saved);
     if (other) selectTab(other.i);
     refresh();
@@ -959,7 +965,7 @@
       const done = await C.requestCalibration(db, user.uid);
       const cams = done.cameras || [], bad = cams.map((r, i) => (r && r.ok ? -1 : i)).filter((i) => i >= 0);
       $("recalMsg").textContent = !bad.length
-        ? `Done: ${cams.length > 1 ? "both cameras are" : "the camera is"} calibrated to the board. Have a look at the blue lines below.`
+        ? `Done: ${cams.length > 2 ? `all ${cams.length} cameras are` : cams.length > 1 ? "both cameras are" : "the camera is"} calibrated to the board. Have a look at the blue lines below.`
         : `${bad.map((i) => "Camera " + (i + 1)).join(" and ")}: the board couldn't be made out (something in front of it, too dark, or part of it out of the picture), so the calibration from before is kept. Clear the board's view and try again.`;
       // The new calibrations, on fresh pictures.
       loadSlots(stationCams());
