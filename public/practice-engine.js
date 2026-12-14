@@ -303,6 +303,9 @@
       const wanted = Number(options && options.startScore);
       game.startScore = START_SCORES.includes(wanted) ? wanted : 501;
       game.doubleOut = !options || options.doubleOut !== false;
+      // Double In (Dec 14, 2026): nothing scores for a side until it hits a double (the bull is one); that
+      // double counts, and so does every dart after it.
+      if (options && options.doubleIn === true) { game.doubleIn = true; game.opened = { player: false, bot: false }; }
       game.remaining = { player: game.startScore, bot: game.startScore };
       game.visitStart = game.startScore;
       game.visitBust = false;
@@ -343,7 +346,7 @@
     return { series, decided, winner };
   }
 
-  const SNAPSHOT_FIELDS = ["remaining", "visitStart", "visitBust", "visitInput", "marks", "points", "marksThrown", "visitMarks", "visitPoints", "visitDarts", "visitDone", "winner"];
+  const SNAPSHOT_FIELDS = ["opened", "remaining", "visitStart", "visitBust", "visitInput", "marks", "points", "marksThrown", "visitMarks", "visitPoints", "visitDarts", "visitDone", "winner"];
 
   function snapshot(game) {
     const copy = {};
@@ -355,6 +358,9 @@
   function cricketClosedAll(marks) {
     return CRICKET_NUMBERS.every((n) => marks[n] >= 3);
   }
+
+  // Whether a side's darts score: always, unless the game is Double In and it hasn't hit its double yet.
+  const isOpen = (game, who) => !(game && game.doubleIn) || !!(game.opened && game.opened[who]);
 
   // Score one dart for whoever's turn it is. Returns what happened.
   function throwDart(game, position) {
@@ -370,9 +376,14 @@
     if (!game.visitInput) game.visitInput = { t: "b", pts: [] };
     game.visitInput.pts.push({ x: round3(position.x), y: round3(position.y) });
 
-    let event = "ok";
+    let event = "ok", doubledIn = false;
     if (game.kind === "x01") {
-      const after = game.remaining[who] - hit.points;
+      // Double In: until this side's first double, a dart scores nothing.
+      let points = hit.points;
+      if (game.doubleIn && !isOpen(game, who)) {
+        if (hit.ring === "D") { game.opened[who] = true; doubledIn = true; } else points = 0;
+      }
+      const after = game.remaining[who] - points;
       const bust = after < 0 || (game.doubleOut && (after === 1 || (after === 0 && hit.ring !== "D")));
       if (bust) {
         game.remaining[who] = game.visitStart;
@@ -411,7 +422,9 @@
     }
     if (checkLimit(game) && event === "ok") event = "limit";
     if (!game.visitDone && game.visitDarts.length >= 3) game.visitDone = true;
-    return { hit, event, visitDone: game.visitDone, winner: game.winner };
+    const out = { hit, event, visitDone: game.visitDone, winner: game.winner };
+    if (doubledIn) out.doubledIn = true;
+    return out;
   }
 
   // Every total three darts can make, 0 (three misses) to 180. Not all of them can: 179, 178, 176,
@@ -428,6 +441,18 @@
     const two = new Set();
     for (const a of values) for (const b of values) two.add(a + b);
     return { 1: new Set(values), 2: two };
+  })();
+
+  // Double In: the totals a visit can count when its first scoring dart is a double (then up to n-1
+  // more darts), for 1, 2 or 3 darts.
+  const DOUBLE_IN_SCORES = (() => {
+    const values = [0, ...DART_OPTIONS.map((dart) => dart.points)];
+    const doubles = DART_OPTIONS.filter((dart) => dart.ring === "D").map((dart) => dart.points);
+    const out = { 1: new Set(doubles), 2: new Set(), 3: new Set() };
+    for (const d of doubles) for (const a of values) { out[2].add(d + a); for (const b of values) out[3].add(d + a + b); }
+    for (const v of out[1]) { out[2].add(v); out[3].add(v); }
+    for (const v of out[2]) out[3].add(v);
+    return out;
   })();
 
   function canScoreVisit(score) {
@@ -447,6 +472,9 @@
     const most = visitMax(game);
     if (most < 3 && !FEWER_DART_SCORES[most].has(score)) throw new Error((most === 1 ? "One dart" : "Two darts") + " cannot score " + score + ".");
     const who = game.turn;
+    // Double In, before the double: the total is what counted, from the double on (0: no double yet).
+    const opening = game.doubleIn && !isOpen(game, who);
+    if (opening && score > 0 && !DOUBLE_IN_SCORES[most].has(score)) throw new Error("With Double In, enter what scored from the double on: " + score + " can't start with a double in " + (most === 1 ? "one dart" : most + " darts") + ".");
     const left = game.remaining[who];
     const after = left - score;
     const fewest = after === 0 ? fewestDarts(left, game.doubleOut) : null;
@@ -462,6 +490,7 @@
     game.visitDarts = Array(count).fill("?");
     game.visitDone = true;
     let event = "ok";
+    if (opening && score > 0) game.opened[who] = true;
     if (bust) {
       game.visitBust = true;
       event = "bust";
@@ -473,7 +502,9 @@
       }
     }
     if (checkLimit(game) && event === "ok") event = "limit";
-    return { event, score, darts: count, visitDone: true, winner: game.winner };
+    const res = { event, score, darts: count, visitDone: true, winner: game.winner };
+    if (opening && score > 0) res.doubledIn = true;
+    return res;
   }
 
   // What one dart can score: a miss, 1 to 20, doubles, trebles, 25 and 50.
@@ -486,9 +517,15 @@
   // Returns { event: "ok" | "bust" | "win", total, left, darts } or { error }. Darts the visit did
   // not need (an ordinary visit with fewer than three entered) count as misses, so `darts` is 3;
   // a finish or a bust stops on the dart that ended it.
-  function evaluateDarts(remaining, doubleOut, scores) {
+  // opening: Double In, and this side hasn't hit its double yet. Then the darts are what counted: misses
+  // (0) until the double, which must be a score a double can make, and the darts after it.
+  function evaluateDarts(remaining, doubleOut, scores, opening) {
     if (!Array.isArray(scores) || scores.length < 1 || scores.length > 3) return { error: "Enter one to three darts." };
     for (const value of scores) if (!canScoreDart(value)) return { error: value + " is not a score one dart can make." };
+    if (opening) {
+      const first = scores.findIndex((value) => value > 0);
+      if (first >= 0 && !couldBeDouble(scores[first])) return { error: "Double In: a dart before the double scores nothing, so enter it as 0. " + scores[first] + " can't be a double." };
+    }
     const total = scores.reduce((sum, value) => sum + value, 0);
     let left = remaining;
     for (let i = 0; i < scores.length; i += 1) {
@@ -501,7 +538,9 @@
       }
       left = after;
     }
-    return { event: "ok", total, left, darts: 3 };
+    const out = { event: "ok", total, left, darts: 3 };
+    if (opening && total > 0) out.doubledIn = true;
+    return out;
   }
 
   // Enter a visit dart by dart (20 + 15 + 3), for when the darts are not tapped on the board. Like
@@ -513,8 +552,10 @@
     const who = game.turn;
     const most = visitMax(game);
     if (Array.isArray(scores) && scores.length > most) throw new Error("Only " + most + (most === 1 ? " dart is" : " darts are") + " left.");
-    const outcome = evaluateDarts(game.remaining[who], game.doubleOut, scores);
+    const opening = game.doubleIn && !isOpen(game, who);
+    const outcome = evaluateDarts(game.remaining[who], game.doubleOut, scores, opening);
     if (outcome.error) throw new Error(outcome.error);
+    if (opening && outcome.total > 0) game.opened[who] = true;
     if (outcome.event === "ok") outcome.darts = Math.min(outcome.darts, most);
     game.undo.push(snapshot(game));
     game.visitInput = { t: "l", scores: scores.slice() };
@@ -736,6 +777,7 @@
   // bot it was started with, and a bull-up already decided, come along.
   const gameOptions = (game) => {
     const o = { kind: game.kind, startScore: game.startScore, doubleOut: game.doubleOut, first: game.first };
+    if (game.doubleIn) o.doubleIn = true;
     if (isLimitGame(game)) { o.limit = game.limit; if (game.limitAuto) o.limitAuto = true; }
     if (CALIB[game.botModel] && game.bot) { o.bot = Object.assign({}, game.bot); o.botModel = game.botModel; }
     if (game.bullUp) o.bullUp = JSON.parse(JSON.stringify(game.bullUp));
@@ -904,6 +946,8 @@
   const dartByLabel = (label) => DART_OPTIONS.find((dart) => dart.label === label);
 
   function x01Aim(game, who) {
+    // Double In: the double first (the 20's, as most players go for it); nothing scores before it.
+    if (!isOpen(game, who)) return { target: "20", ring: "D" };
     const remaining = game.remaining[who];
     const dartsLeft = 3 - game.visitDarts.length;
     const route = checkoutRoute(remaining, dartsLeft, game.doubleOut);
@@ -1440,7 +1484,7 @@
     throwDart,
     enterVisit,
     enterDarts,
-    evaluateDarts,
+    evaluateDarts, isOpen,
     canScoreVisit,
     canScoreDart,
     undoDart,

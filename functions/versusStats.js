@@ -23,9 +23,11 @@ const isTriple = (label) => /^T\d{1,2}$/.test(String(label || "").toUpperCase())
 const onADouble = (left) => (left >= 2 && left <= 40 && left % 2 === 0) || left === 50;
 
 // Every visit of one player in an x01 game, from their darts.
-function replayX01(darts, startScore, doubleOut = true) {
+// Double In: nothing scores until the player's first double (the bull counts); that double scores.
+function replayX01(darts, startScore, doubleOut = true, doubleIn = false) {
   const visits = [];
   let left = startScore;
+  let open = !doubleIn;
   let visit = null;
   let dartsAtDouble = 0;
   let doublesHit = 0;
@@ -35,7 +37,9 @@ function replayX01(darts, startScore, doubleOut = true) {
     const label = dart && typeof dart === "object" ? dart.s : dart;
     if (!visit) visit = { darts: [], start: left, score: 0, bust: false, checkout: false, left };
     if (doubleOut && onADouble(left)) dartsAtDouble += 1;
-    const after = left - segmentValue(label);
+    let points = segmentValue(label);
+    if (!open) { if (isDouble(label)) open = true; else points = 0; }
+    const after = left - points;
     visit.darts.push(String(label || "MISS").toUpperCase());
     const bust = after < 0 || (doubleOut && after === 1) || (after === 0 && doubleOut && !isDouble(label));
     if (bust) {
@@ -68,8 +72,8 @@ function replayX01(darts, startScore, doubleOut = true) {
 const sameVisit = (visit, text) => (visit.bust ? /^bust$/i.test(String(text).trim()) : String(text).trim() === String(visit.score));
 
 // One player's numbers for one x01 game, or null when the darts don't match the visit log.
-function playerGameStats(darts, logTexts, startScore, doubleOut) {
-  const replay = replayX01(darts, startScore, doubleOut);
+function playerGameStats(darts, logTexts, startScore, doubleOut, doubleIn = false) {
+  const replay = replayX01(darts, startScore, doubleOut, doubleIn);
   if (!replay || !replay.visits.length) return null;
   // The log can stop before a last, unfinished visit (a game stopped partway); every logged visit must match.
   if (replay.visits.length < logTexts.length || replay.visits.length > logTexts.length + 1) return null;
@@ -102,8 +106,9 @@ function gameDartStats(game) {
   const doubleOut = game.doubleOut !== false;
   const log = Array.isArray(game.log) ? game.log : [];
   const texts = (side) => log.filter((e) => e && (side === 0 ? e.w === "p" : e.w !== "p")).map((e) => String(e.t || ""));
-  const player = playerGameStats(game.playerDarts, texts(0), startScore, doubleOut);
-  const opponent = playerGameStats(game.opponentDarts, texts(1), startScore, doubleOut);
+  const doubleIn = game.doubleIn === true;
+  const player = playerGameStats(game.playerDarts, texts(0), startScore, doubleOut, doubleIn);
+  const opponent = playerGameStats(game.opponentDarts, texts(1), startScore, doubleOut, doubleIn);
   return player && opponent ? [player, opponent] : null;
 }
 

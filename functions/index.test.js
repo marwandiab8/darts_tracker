@@ -405,6 +405,24 @@ test("the darts replay into the logged visits: checkout, darts at a double, firs
   assert.equal(gameDartStats(versusGame()), null, "the made-up darts of the other tests");
 });
 
+test("a Double In game replays with its rule: darts before a player's first double score nothing", () => {
+  const { replayX01, gameDartStats } = require("./versusStats");
+  const darts = "T20 T20 S20 S5 D10 T20 T20 T20 T20".split(" ").map((s) => ({ s }));
+  const r = replayX01(darts, 301, true, true);
+  assert.deepEqual(r.visits.map((v) => v.score), [0, 80, 180]);
+  assert.equal(r.left, 41);
+  assert.deepEqual(replayX01(darts, 301, true, false).visits.slice(0, 2).map((v) => v.score), [140, 85], "the same darts without Double In");
+  const game = versusGame({
+    startScore: 301, doubleIn: true, first: "player", result: "abandoned", playerName: "Marwan", opponentName: "Ashley",
+    playerDarts: "S20 D20 T20".split(" ").map((s) => ({ x: 0, y: 0, s })),
+    opponentDarts: "T20 T20 T20".split(" ").map((s) => ({ x: 0, y: 0, s })),
+    log: "p100 o0".split(" ").map((e) => ({ w: e[0], t: e.slice(1) })),
+  });
+  assert.ok(gameDartStats(game), "the replay with Double In matches the log");
+  assert.equal(gameDartStats(Object.assign({}, game, { doubleIn: false })), null, "without it, it doesn't");
+  assert.match(_test.versusSummary ? _test.versusSummary(game).gameName : "301 double in", /^301 double in$/);
+});
+
 test("the email shows the replayed numbers: first 9, checkout %, highest checkout and highlights", () => {
   const games = [realGame({ matchId: "m9", leg: 1, legsToWin: 1 })];
   const mail = _test.buildMatchEmail(games, "https://dartstracker2026.web.app");
