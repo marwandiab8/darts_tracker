@@ -44,6 +44,9 @@
   .muted { color: var(--muted); }
   label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
   select, button { font: inherit; }
+  .label-like { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .toggle-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; margin: 0 0 6px; background: var(--chip); border: 1px solid var(--border); border-radius: 10px; color: var(--text); font-size: 14px; cursor: pointer; }
+  .toggle-row input { width: 20px; height: 20px; flex: none; accent-color: #22c55e; }
   select { width: 100%; background: var(--chip); color: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 12px; min-height: 44px; }
   button { cursor: pointer; background: var(--accent); color: #111; border: 0; border-radius: 12px; padding: 12px 18px; font-weight: 800; min-height: 44px; }
   button.secondary { background: rgba(255,255,255,.07); color: var(--text); border: 1px solid var(--border); }
@@ -270,6 +273,7 @@
         <summary>How it works</summary>
         <ul>
           <li><b>501 (or 201 to 701):</b> score down to exactly 0, finishing on a double (or any dart, straight out). Going below 0, leaving 1, or reaching 0 without a double is a bust: back to the score at the start of the visit, and the visit counts as 3 darts in your average.</li>
+          <li><b>Double In (a setting):</b> nothing you throw scores until you hit a double (the bull counts as one). That double scores, and so does every dart after it. On the keypad, type what scored from the double on (0 if no double yet). The bot plays by the same rules.</li>
           <li><b>Cricket:</b> close 20 to 15 and the bull (3 marks each); marks on a number you've closed score points while the other side hasn't closed it.</li>
           <li><b>The bot</b> throws on a real board at its level's average (or one you set), standard, a steady grinder or a heavy scorer. The ladder starts at 52: win 2 of 3 to move up.</li>
           <li><b>Entering darts:</b> tap where each dart landed, the score keypad, or the cameras. After your third dart the turn passes to the bot by itself; with Press Enter, it waits for Enter (or your darts being pulled out).</li>
@@ -342,17 +346,15 @@
           </div>
           <div class="muted field-note" id="oppHint"></div>
         </div>
-        <div id="kindNote" class="wide muted hidden" style="font-size:13px;margin-top:-6px;">Always 501, double out: the limits are set for it.</div>
+        <div id="kindNote" class="wide muted hidden" style="font-size:13px;margin-top:-6px;">Always 501: the limits are set for 501, double out.</div>
         <div id="startScoreBox">
           <label for="startScore">Start score</label>
           <select id="startScore"></select>
         </div>
         <div id="outBox">
-          <label for="outRule">Finish</label>
-          <select id="outRule">
-            <option value="double">Double out (standard)</option>
-            <option value="straight">Straight out (any dart)</option>
-          </select>
+          <span class="label-like">Rules</span>
+          <label class="toggle-row"><input type="checkbox" id="doubleIn"> <span><b>Double In</b>: nothing scores until you hit a double</span></label>
+          <label class="toggle-row"><input type="checkbox" id="doubleOut" checked> <span><b>Double Out</b>: finish on a double (off: any dart finishes)</span></label>
         </div>
         <div id="entryBox">
           <label for="entry">Entering your darts</label>
@@ -552,7 +554,7 @@
   };
 
   let user = null;
-  let settings = Object.assign({ kind: "x01", startScore: 501, doubleOut: true, rank: "club", first: "player", entry: "board", confirm: false, camera: false, mute: false, opponent: "bot", oppName: "", oppEmail: "", seriesTarget: 1, botTarget: 53, botStyle: "standard", dartLimit: "auto" }, store.get(SETTINGS_KEY) || {});
+  let settings = Object.assign({ kind: "x01", startScore: 501, doubleOut: true, doubleIn: false, rank: "club", first: "player", entry: "board", confirm: false, camera: false, mute: false, opponent: "bot", oppName: "", oppEmail: "", seriesTarget: 1, botTarget: 53, botStyle: "standard", dartLimit: "auto" }, store.get(SETTINGS_KEY) || {});
   // Who is playing the running game. Against the bot the two sides are "You" and the bot; with another
   // player they are two people sharing the phone, and the email address of the second one is kept
   // here so the result can be sent to both.
@@ -633,7 +635,7 @@
   // station's count (seq), and goes in once however many devices saw it (camSeq).
   const L = window.LiveSync;
   // The settings that are the game's (the same on every device); entry, camera and mute stay each device's own.
-  const GAME_SETTINGS = ["kind", "startScore", "doubleOut", "rank", "first", "opponent", "oppName", "oppEmail", "seriesTarget", "confirm", "dartLimit"];
+  const GAME_SETTINGS = ["kind", "startScore", "doubleOut", "doubleIn", "rank", "first", "opponent", "oppName", "oppEmail", "seriesTarget", "confirm", "dartLimit"];
   const pickSettings = (s) => Object.fromEntries(GAME_SETTINGS.filter((k) => s && s[k] !== undefined).map((k) => [k, s[k]]));
   const LIVE_JOIN_MS = 30 * 60 * 1000; // a game changed this recently is joined; an older one is offered to resume
   const TAKE_OVER_MS = 3000;           // how long a device stays quiet before another one does its job
@@ -1006,7 +1008,7 @@
   }
 
   // --- history -----------------------------------------------------------------------------------------
-  function gameName(d) { return d.kind === "cricket" ? "Cricket" : String(d.startScore || 501) + (d.doubleOut === false ? " straight" : ""); }
+  function gameName(d) { return d.kind === "cricket" ? "Cricket" : String(d.startScore || 501) + (d.doubleIn ? " double in" : "") + (d.doubleOut === false ? " straight" : ""); }
   const rankName = (id) => E.rankById(id).name;
 
   function renderHistory() {
@@ -1070,7 +1072,7 @@
     [["custom", "Set its average"], ["ladder", "The ladder: win 2 of 3 to move up"]].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; rank.append(o); });
     E.STYLES.forEach((st) => { const o = el("option", "", st.name); o.value = st.id; $("botStyle").append(o); });
     applySettingsToForm();
-    for (const id of ["startScore", "outRule", "rank", "first", "entry", "handover", "seriesTarget", "botStyle", "botTarget", "dartLimit"]) $(id).addEventListener("change", readForm);
+    for (const id of ["startScore", "doubleIn", "doubleOut", "rank", "first", "entry", "handover", "seriesTarget", "botStyle", "botTarget", "dartLimit"]) $(id).addEventListener("change", readForm);
     for (const id of ["oppName", "oppEmail"]) {
       $(id).addEventListener("input", readForm); $(id).addEventListener("change", readForm);
       $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); savePlayer(); } });
@@ -1091,7 +1093,8 @@
     settings.botTarget = Math.max(15, Math.min(110, Math.round(Number(settings.botTarget) || 53)));
     document.querySelectorAll('input[name="kind"]').forEach((r) => { r.checked = r.value === settings.kind; });
     $("startScore").value = String(settings.startScore);
-    $("outRule").value = settings.doubleOut === false ? "straight" : "double";
+    $("doubleOut").checked = settings.doubleOut !== false;
+    $("doubleIn").checked = settings.doubleIn === true;
     $("rank").value = settings.rank;
     $("first").value = settings.first === "bot" || settings.first === "bullup" ? settings.first : "player";
     $("botStyle").value = settings.botStyle;
@@ -1112,7 +1115,7 @@
   function readForm() {
     const kind = document.querySelector('input[name="kind"]:checked');
     const seriesTarget = Number($("seriesTarget").value);
-    settings = { kind: kind ? kind.value : "x01", startScore: Number($("startScore").value), doubleOut: $("outRule").value !== "straight", rank: $("rank").value, first: $("first").value, entry: $("entry").value, confirm: $("handover").value === "enter",
+    settings = { kind: kind ? kind.value : "x01", startScore: Number($("startScore").value), doubleOut: $("doubleOut").checked, doubleIn: $("doubleIn").checked, rank: $("rank").value, first: $("first").value, entry: $("entry").value, confirm: $("handover").value === "enter",
       opponent: ((v) => (v === "human" || v === "limit" ? v : "bot"))((document.querySelector('input[name="opp"]:checked') || {}).value), oppName: $("oppName").value.trim().slice(0, 40), oppEmail: $("oppEmail").value.trim(), mute: settings.mute, camera: !!settings.camera && $("entry").value !== "keypad",
       seriesTarget: SERIES_TARGETS.includes(seriesTarget) ? seriesTarget : 1,
       botStyle: $("botStyle").value, botTarget: Math.max(15, Math.min(110, Math.round(Number($("botTarget").value) || 53))),
@@ -1341,7 +1344,7 @@
     document.querySelectorAll('input[name="kind"]').forEach((r) => { r.disabled = limit && r.value === "cricket"; r.checked = r.value === (x01 ? "x01" : "cricket"); });
     $("kindNote").classList.toggle("hidden", !limit);
     $("startScoreBox").classList.toggle("hidden", !x01 || limit);
-    $("outBox").classList.toggle("hidden", !x01 || limit);
+    $("outBox").classList.toggle("hidden", !x01); // Double In / Double Out: every 01 game, the Invisible Man's too
     $("entryBox").classList.toggle("hidden", !x01);
     $("humanBox").classList.toggle("hidden", !human);
     $("limitBox").classList.toggle("hidden", !limit);
@@ -1592,8 +1595,8 @@
     series = SERIES_TARGETS.includes(target) ? E.createSeries({ target, first }) : null;
     if (series) series.id = newGameId(); // the match's id, on each leg's record
     if (series && limit) { series.limit = limit; if (settings.dartLimit === "auto") series.limitAuto = true; }
-    game = limit ? E.createGame({ kind: "x01", startScore: 501, doubleOut: true, limit, limitAuto: settings.dartLimit === "auto" })
-      : E.createGame({ kind: settings.kind, startScore: settings.startScore, doubleOut: settings.doubleOut, first: series ? series.nextFirst : first, bot: settings.opponent !== "human" ? botForNewGame() : null });
+    game = limit ? E.createGame({ kind: "x01", startScore: 501, doubleOut: settings.doubleOut !== false, doubleIn: settings.doubleIn === true, limit, limitAuto: settings.dartLimit === "auto" })
+      : E.createGame({ kind: settings.kind, startScore: settings.startScore, doubleOut: settings.doubleOut, doubleIn: settings.doubleIn === true, first: series ? series.nextFirst : first, bot: settings.opponent !== "human" ? botForNewGame() : null });
     if (bullUp) E.startBullUp(game);
     gameId = newGameId(); over = null; camDarts = []; camHold = E.cleanHold({ handful: settings.opponent === "human" ? 3 : handful() });
     startedAt = Date.now(); reviewing = false; lastMessage = ""; pendingRecord = null;
@@ -1613,9 +1616,9 @@
     // The same bot all match (its average and style), whatever the settings say now; against the
     // Invisible Man, the same limit all match.
     const was = game;
-    const limitLeg = was && E.isLimitGame(was) ? E.gameOptions(was) : series.limit ? { kind: "x01", startScore: 501, doubleOut: true, limit: series.limit, limitAuto: !!series.limitAuto } : null;
+    const limitLeg = was && E.isLimitGame(was) ? E.gameOptions(was) : series.limit ? { kind: "x01", startScore: 501, doubleOut: settings.doubleOut !== false, doubleIn: settings.doubleIn === true, limit: series.limit, limitAuto: !!series.limitAuto } : null;
     game = limitLeg ? E.createGame(limitLeg)
-      : E.createGame({ kind: settings.kind, startScore: settings.startScore, doubleOut: settings.doubleOut, first: series.nextFirst, bot: !versus() ? (game && game.bot) || botForNewGame() : null });
+      : E.createGame({ kind: settings.kind, startScore: settings.startScore, doubleOut: settings.doubleOut, doubleIn: settings.doubleIn === true, first: series.nextFirst, bot: !versus() ? (game && game.bot) || botForNewGame() : null });
     gameId = newGameId(); over = null; camDarts = []; camHold = E.cleanHold({ handful: versus() ? 3 : camHold.handful });
     startedAt = Date.now(); reviewing = false; lastMessage = ""; pendingRecord = null;
     timer = T.start(startedAt);
@@ -2051,7 +2054,7 @@
     const tryEnter = (fn) => { try { kpSubmit(fn()); } catch (error) { lastMessage = error && error.message ? error.message : String(error); kpText = ""; kpAsking = false; render(); } };
     if (kpDartMode()) {
       const scores = kpScores();
-      if (!scores || E.evaluateDarts(game.remaining[game.turn], game.doubleOut, scores).error) { renderKeypad(); return; }
+      if (!scores || E.evaluateDarts(game.remaining[game.turn], game.doubleOut, scores, kpOpening()).error) { renderKeypad(); return; }
       tryEnter(() => E.enterDarts(game, scores));
       return;
     }
@@ -2078,21 +2081,23 @@
 
   function kpValid() {
     if (!kpText) return false;
-    if (kpDartMode()) { const scores = kpScores(); return !!scores && !E.evaluateDarts(game.remaining[game.turn], game.doubleOut, scores).error; }
+    if (kpDartMode()) { const scores = kpScores(); return !!scores && !E.evaluateDarts(game.remaining[game.turn], game.doubleOut, scores, kpOpening()).error; }
     return E.canScoreVisit(Number(kpText));
   }
+  // Double In, and the side throwing hasn't hit its double yet: what is typed is what counted, from the double on.
+  const kpOpening = () => !!game && game.kind === "x01" && !E.isOpen(game, game.turn);
 
   function keypadHint() {
     if (!game || game.visitDone) return { text: lastMessage, cls: game && game.visitBust ? "bad" : "good" };
     const left = game.remaining[game.turn];
     // The route itself is shown big in the status box above, so the keypad just says what is left.
-    if (!kpText) return { text: left + " left", cls: "" };
+    if (!kpText) return { text: kpOpening() ? left + " left. Double In: type what scored from the double on (0 if no double)" : left + " left", cls: "" };
     if (kpDartMode()) {
       const terms = kpTerms(), typed = terms.filter((t) => t !== "").map(Number);
       const partial = terms[terms.length - 1] === "";
       const so = typed.reduce((sum, v) => sum + v, 0);
       if (partial) return { text: "So far " + so + ". Type the next dart.", cls: "" };
-      const outcome = E.evaluateDarts(left, game.doubleOut, typed);
+      const outcome = E.evaluateDarts(left, game.doubleOut, typed, kpOpening());
       if (outcome.error) return { text: outcome.error, cls: "bad" };
       if (outcome.event === "bust") return { text: "= " + outcome.total + ". Bust, " + scoreWord(game.turn).toLowerCase() + " stays " + left, cls: "bad" };
       if (outcome.event === "win") return { text: "= " + outcome.total + ". Checkout in " + outcome.darts + (outcome.darts === 1 ? " dart!" : " darts!"), cls: "good" };
@@ -2100,6 +2105,7 @@
     }
     const score = Number(kpText);
     if (!E.canScoreVisit(score)) return { text: "Three darts cannot score " + score, cls: "bad" };
+    if (kpOpening() && score > 0) return { text: "Double in! Leaves " + (left - score), cls: "good" };
     const after = left - score;
     if (after < 0 || (game.doubleOut && after === 1)) return { text: "Bust. " + scoreWord(game.turn) + " stays " + left, cls: "bad" };
     if (after === 0) return E.checkoutRoute(left, 3, game.doubleOut) ? { text: "Checkout!", cls: "good" } : { text: "No way to finish on " + left + ". That is a bust", cls: "bad" };
@@ -2619,7 +2625,7 @@
       // Every visit (who, the darts, the score, what was left), for the match report and stats.
       visits: E.visitsRecord(game),
     };
-    if (game.kind === "x01") { record.startScore = game.startScore; record.doubleOut = game.doubleOut; }
+    if (game.kind === "x01") { record.startScore = game.startScore; record.doubleOut = game.doubleOut; if (game.doubleIn) record.doubleIn = true; }
     // The Invisible Man's leg: its limit (and whether it moves) in place of a bot's level.
     if (E.isLimitGame(game)) { record.dartLimit = game.limit; if (game.limitAuto) record.limitAuto = true; }
     else record.rank = game.bot ? E.nearestRank(game.bot.target) : legacyRank();
@@ -2651,7 +2657,7 @@
       playerAvg: s.player.avg, opponentAvg: s.bot.avg, playerScore: s.player.score, opponentScore: s.bot.score,
       playerDarts: game.darts.player.map(dartRecord), opponentDarts: game.darts.bot.map(dartRecord), log: visitLog(),
     };
-    if (game.kind === "x01") { record.startScore = game.startScore; record.doubleOut = game.doubleOut; }
+    if (game.kind === "x01") { record.startScore = game.startScore; record.doubleOut = game.doubleOut; if (game.doubleIn) record.doubleIn = true; }
     // A game of a first-to-N match: the server emails the whole match, once, when it is decided or stopped.
     if (ser && ser.id) { record.matchId = String(ser.id).slice(0, 40); record.leg = Math.max(1, Math.min(30, ser.gamesPlayed + (result === "abandoned" ? 1 : 0))); record.legsToWin = ser.target; }
     return record;
@@ -2758,7 +2764,7 @@
   function showOver(drive) {
     const result = over ? over.result : "abandoned";
     const s = E.summarize(game), won = result === "won", abandoned = result === "abandoned";
-    const gameLabel = gameName({ kind: game.kind, startScore: game.startScore, doubleOut: game.doubleOut });
+    const gameLabel = gameName({ kind: game.kind, startScore: game.startScore, doubleOut: game.doubleOut, doubleIn: game.doubleIn });
     const decided = !!series && E.seriesDecided(series);
 
     $("overCard").hidden = false;
@@ -3138,7 +3144,7 @@
       undoCount: canStepBack() ? 1 : 0,
       note: camText && camText !== "setup" ? camText : lastMessage,
       noteWarn: !!camWarn,
-      dartsText: x01 ? game.startScore + (game.doubleOut ? "" : " straight") : "Cricket",
+      dartsText: x01 ? game.startScore + (game.doubleIn ? " DI" : "") + (game.doubleOut ? "" : " straight") : "Cricket",
       modeLabel: versus() ? nameOf("player") + " v " + nameOf("bot") : solo() ? "Invisible Man · " + game.limit + " darts" : "Against the " + botTitle(),
       oppHtml: solo() ? `<span class="who">${INVISIBLE}</span><span class="sc">${E.limitLeft(game)}</span><span class="sub">darts left of ${game.limit}</span>` : `<span class="who">${esc(nameOf(other))}</span>${other === "bot" && versus() && !reviewing ? `<button type="button" class="bm-rename" data-act="rename" aria-label="Change the other player's name, ${esc(nameOf("bot"))}">Edit name</button>` : ""}<span class="sc">${x01 ? game.remaining[other] : game.points[other]}</span><span class="sub">${x01 ? (s[other].avg ? "avg " + fmt1(s[other].avg) : "") : "points"}</span>`,
       info,
@@ -3153,7 +3159,7 @@
       const decided = !!series && E.seriesDecided(series);
       const midSeries = !!series && !decided;
       model.doneBig = label;
-      model.doneText = gameName({ kind: game.kind, startScore: game.startScore, doubleOut: game.doubleOut }) + (series ? " · " + seriesScoreLine(series) : "");
+      model.doneText = gameName({ kind: game.kind, startScore: game.startScore, doubleOut: game.doubleOut, doubleIn: game.doubleIn }) + (series ? " · " + seriesScoreLine(series) : "");
       model.doneHtml = reportHtml();
       model.doneOnly = true;
       model.doneActions = midSeries ? [{ act: "next", text: "Next game", primary: true }, { act: "change", text: "Change setup" }] : [{ act: "again", text: "Play again", primary: true }, { act: "change", text: "Change setup" }];

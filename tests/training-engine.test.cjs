@@ -948,27 +948,34 @@ test("Warm-up, visits of 3: minutes on each number in turn; it changes at the en
   const r = E.cameraDart(u, sess(u), dart("S1", 1, "S"), T0 + 3000);
   assert.equal(r.scored.hits, 2);
   assert.equal(r.scored.line, null, "quiet: nothing said for an ordinary visit");
-  E.cameraTakeout(u, sess(u), takeout(3), T0 + 4000);
-  const view = E.boardView(sess(u), { now: T0 + 2 * MIN });
+  // The visit's darts are all in: the clock waits while they come out (a 17-second walk isn't counted).
+  assert.equal(E.isHeld(sess(u), T0 + 3000), true);
+  E.cameraTakeout(u, sess(u), takeout(3), T0 + 20000);
+  assert.equal(E.elapsedMs(sess(u), T0 + 20000), 3000);
+  assert.equal(E.boardView(sess(u), { now: T0 + 20000 }).note, "2:57 at the 20s: the clock waits for your next dart");
+  // Go (the button) starts it again; so would the next dart. From here on, W is the walk not counted.
+  const W = 17000;
+  assert.equal(E.pauseResume(sess(u), T0 + 20000, "resume"), true);
+  const view = E.boardView(sess(u), { now: T0 + 2 * MIN + W });
   assert.equal(view.note, "1:00 at the 20s, then the 19s");
   assert.match(view.capHtml, /67%<\/strong> in the number · 20: 67%, 19: - · 4:00 left/);
   assert.equal(view.slots, undefined, "three dart boxes");
   // A visit at 3:30 is the one in which the 20s' time was up: on to the 19s, with their own 3 minutes.
-  sess(u).timer.lastActivityAt = T0 + 3.5 * MIN; // throwing all along (no idle pause)
-  assert.equal(E.boardView(sess(u), { now: T0 + 3.5 * MIN }).note, "Time's up at the 20s: the 19s after this visit");
-  const m = E.manualVisit(u, sess(u), 3, T0 + 3.5 * MIN);
+  sess(u).timer.lastActivityAt = T0 + 3.5 * MIN + W; // throwing all along (no idle pause)
+  assert.equal(E.boardView(sess(u), { now: T0 + 3.5 * MIN + W }).note, "Time's up at the 20s: the 19s after this visit");
+  const m = E.manualVisit(u, sess(u), 3, T0 + 3.5 * MIN + W);
   assert.equal(m.visit.switched, "19");
   assert.equal(m.line, "The 19s now.");
   assert.equal(m.moment.big, "The 19s");
   t = E.target(sess(u));
   assert.equal(t.big, "19");
   assert.equal(play(u).stageAt, 3.5 * MIN);
-  sess(u).timer.lastActivityAt = T0 + 6 * MIN;
-  assert.equal(E.boardView(sess(u), { now: T0 + 6 * MIN }).note, "0:30 left at the 19s");
-  assert.equal(E.manualVisit(u, sess(u), 0, T0 + 6 * MIN).over, false, "the 19s still have 30 seconds");
-  sess(u).timer.lastActivityAt = T0 + 6.6 * MIN;
-  assert.equal(E.boardView(sess(u), { now: T0 + 6.6 * MIN }).note, "Time's up: this visit is the last");
-  const end = E.manualVisit(u, sess(u), 1, T0 + 6.6 * MIN);
+  sess(u).timer.lastActivityAt = T0 + 6 * MIN + W;
+  assert.equal(E.boardView(sess(u), { now: T0 + 6 * MIN + W }).note, "0:30 left at the 19s");
+  assert.equal(E.manualVisit(u, sess(u), 0, T0 + 6 * MIN + W).over, false, "the 19s still have 30 seconds");
+  sess(u).timer.lastActivityAt = T0 + 6.6 * MIN + W;
+  assert.equal(E.boardView(sess(u), { now: T0 + 6.6 * MIN + W }).note, "Time's up: this visit is the last");
+  const end = E.manualVisit(u, sess(u), 1, T0 + 6.6 * MIN + W);
   assert.equal(end.over, true);
   assert.equal(end.line, "Warm-up done. 50% in the number.");
   const res = E.summarize(sess(u));
@@ -1083,9 +1090,9 @@ test("Free throwing: no target, up to 12 a visit, where the darts went; Finish w
   assert.equal(E.finishNow(w, sess(w), T0 + 2).finished, true, "Finish works with a time limit too");
   const x = freshDrill("free", { minutes: "5", visit: "3" });
   assert.equal(E.cameraVisitDarts(sess(x), T0 + 1), 3, "up to 3: the cameras' usual visit");
-  E.cameraDart(x, sess(x), dart("S20", 20, "S"), T0 + 1000);
-  sess(x).timer.lastActivityAt = T0 + 5 * MIN;
-  const late = E.cameraTakeout(x, sess(x), takeout(1), T0 + 5 * MIN + 1000);
+  sess(x).timer.lastActivityAt = T0 + 5 * MIN - 1000; // throwing all along (no idle pause)
+  E.cameraDart(x, sess(x), dart("S20", 20, "S"), T0 + 5 * MIN);
+  const late = E.cameraTakeout(x, sess(x), takeout(1), T0 + 5 * MIN + 30000);
   assert.equal(late.unseen, 0, "free throwing never fills in misses");
   assert.ok(late.scored.over, "time's up: that visit ended it");
 });

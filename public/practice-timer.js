@@ -5,7 +5,8 @@
 // (and sent to Time Left) with.
 //
 // The timer is plain data so a page can keep it in localStorage and pick it up after a reload:
-//   { startedAt, activeMs, runningSince (ms, or null while paused), lastActivityAt, pausedBy: null|"you"|"idle", pausedAt }
+//   { startedAt, activeMs, runningSince (ms, or null while paused), lastActivityAt, pausedBy: null|"you"|"idle"|"hold", pausedAt }
+// "hold": stopped by the page while the darts are pulled out (the training warm-ups); the next dart carries on.
 // Loaded as a plain <script> (window.PracticeTimer) and by the tests (module.exports).
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory();
@@ -35,14 +36,31 @@
     return t;
   }
 
+  // Pause by you. A timer that stopped by itself (idle) or was held becomes paused by you, so only
+  // Resume (and not the next dart) carries on.
   function pause(t, now) {
     if (!t) return t;
     settle(t, now);
     if (t.runningSince != null) {
       t.activeMs += Math.max(0, now - t.runningSince);
       t.runningSince = null;
-      t.pausedBy = "you";
       t.pausedAt = now;
+    }
+    t.pausedBy = "you";
+    return t;
+  }
+
+  // Held (darts being pulled out): stopped at `at` (not before it started running), until the next
+  // dart or Resume. Does nothing to a timer already stopped.
+  function hold(t, at) {
+    if (!t) return t;
+    settle(t, at);
+    if (t.runningSince != null) {
+      const when = Math.max(t.runningSince, at);
+      t.activeMs += when - t.runningSince;
+      t.runningSince = null;
+      t.pausedBy = "hold";
+      t.pausedAt = when;
     }
     return t;
   }
@@ -91,7 +109,7 @@
     const lastActivityAt = num(saved.lastActivityAt);
     if (startedAt == null || activeMs == null || lastActivityAt == null) return null;
     const runningSince = saved.runningSince == null ? null : num(saved.runningSince);
-    const pausedBy = saved.pausedBy === "you" || saved.pausedBy === "idle" ? saved.pausedBy : runningSince == null ? "you" : null;
+    const pausedBy = saved.pausedBy === "you" || saved.pausedBy === "idle" || saved.pausedBy === "hold" ? saved.pausedBy : runningSince == null ? "you" : null;
     return settle({ startedAt, activeMs: Math.max(0, activeMs), runningSince, lastActivityAt, pausedBy, pausedAt: num(saved.pausedAt) }, now);
   }
 
@@ -174,5 +192,5 @@
     return { refresh };
   }
 
-  return { IDLE_PAUSE_MS, start, settle, pause, resume, activity, isPaused, elapsedMs, seconds, restore, format, mount };
+  return { IDLE_PAUSE_MS, start, settle, pause, hold, resume, activity, isPaused, elapsedMs, seconds, restore, format, mount };
 });

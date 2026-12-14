@@ -271,14 +271,15 @@ test("a bot game can say which bot it was and which leg of a match", async () =>
   }
 });
 
-test("an Invisible Man leg saves its dart limit in place of a bot level: 501 double out, no bot darts", async () => {
+test("an Invisible Man leg saves its dart limit in place of a bot level: 501 (Double In / Double Out as chosen), no bot darts", async () => {
   const db = asUser(me);
   const leg = (o = {}) => { const g = botGame({ dartLimit: 27, limitAuto: true, botDarts: [], botAvg: 0, botScore: 501 }); delete g.rank; return { ...g, ...o }; };
   await assertSucceeds(addDoc(collection(db, "botGames"), leg()));
   await assertSucceeds(addDoc(collection(db, "botGames"), leg({ limitAuto: false, matchId: "m1abcdefg", leg: 1, legsToWin: 2 })));
   const fixed = leg(); delete fixed.limitAuto;
   await assertSucceeds(addDoc(collection(db, "botGames"), fixed));
-  for (const bad of [{ dartLimit: 8 }, { dartLimit: 61 }, { dartLimit: "27" }, { limitAuto: "yes" }, { startScore: 301 }, { doubleOut: false },
+  await assertSucceeds(addDoc(collection(db, "botGames"), leg({ doubleOut: false, doubleIn: true })));
+  for (const bad of [{ dartLimit: 8 }, { dartLimit: 61 }, { dartLimit: "27" }, { limitAuto: "yes" }, { startScore: 301 }, { doubleIn: "yes" },
     { botDarts: dartList(3) }, { rank: "club" }, { botModel: 4 }, { botTarget: 53 }, { ladder: true }]) {
     await assertFails(addDoc(collection(db, "botGames"), leg(bad)));
   }
@@ -331,6 +332,7 @@ test("bot games with the wrong shape are refused", async () => {
     botGame({ botAvg: "fast" }),
     botGame({ durationSec: 999999 }),
     botGame({ doubleOut: "yes" }),
+    botGame({ doubleIn: 1 }),
     botGame({ extra: "field" }),
   ];
   for (const data of refused) await assertFails(addDoc(collection(db, "botGames"), data));
@@ -338,6 +340,7 @@ test("bot games with the wrong shape are refused", async () => {
   delete missing.result;
   await assertFails(addDoc(collection(db, "botGames"), missing));
   await assertSucceeds(addDoc(collection(db, "botGames"), botGame({ playerDarts: dartList(600), botDarts: dartList(600) })));
+  await assertSucceeds(addDoc(collection(db, "botGames"), botGame({ doubleIn: true, doubleOut: false })));
 });
 
 test("a saved bot game cannot be edited", async () => {
@@ -396,6 +399,10 @@ test("two-player games with the wrong shape are refused, and cricket has no star
   delete cricket.startScore;
   delete cricket.doubleOut;
   await assertSucceeds(addDoc(collection(db, "versusGames"), cricket));
+  await assertFails(addDoc(collection(db, "versusGames"), Object.assign({}, cricket, { doubleIn: true })), "no Double In for cricket");
+  // Double In (Dec 14, 2026): an x01 game between two players can have it.
+  await assertSucceeds(addDoc(collection(db, "versusGames"), versusGame({ doubleIn: true })));
+  await assertFails(addDoc(collection(db, "versusGames"), versusGame({ doubleIn: "on" })));
   await assertFails(addDoc(collection(db, "versusGames"), versusGame({ kind: "cricket" })));
   await assertSucceeds(addDoc(collection(db, "versusGames"), versusGame({ result: "abandoned", playerDarts: [], opponentDarts: [] })));
   // A game of a first-to-N match carries the match's id, its number and the target (one email per match).

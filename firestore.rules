@@ -98,7 +98,7 @@ service cloud.firestore {
     function validBotGame(data) {
       return data.keys().hasOnly(['uid', 'timestamp', 'kind', 'startScore', 'doubleOut', 'rank', 'first', 'result',
           'durationSec', 'rounds', 'playerAvg', 'botAvg', 'playerScore', 'botScore', 'playerDarts', 'botDarts', 'visits',
-          'botModel', 'botTarget', 'botStyle', 'ladder', 'matchId', 'leg', 'legsToWin', 'dartLimit', 'limitAuto'])
+          'botModel', 'botTarget', 'botStyle', 'ladder', 'matchId', 'leg', 'legsToWin', 'dartLimit', 'limitAuto', 'doubleIn'])
         && (!data.keys().hasAny(['visits']) || (data.visits is list && data.visits.size() <= 400))
         // The real-board bot (practice-engine.js model 2): its average, how it plays, the ladder.
         && (!data.keys().hasAny(['botModel']) || (data.botModel is int && data.botModel >= 1 && data.botModel <= 9))
@@ -116,13 +116,14 @@ service cloud.firestore {
         && (data.kind == 'x01'
             ? (data.keys().hasAll(['startScore', 'doubleOut'])
                 && data.startScore is int && data.startScore >= 201 && data.startScore <= 701
-                && data.startScore % 100 == 1 && data.doubleOut is bool)
-            : !data.keys().hasAny(['startScore', 'doubleOut']))
-        // The Invisible Man (no bot, a dart limit): its limit in place of a level, 501 double out, no bot's
-        // darts. Every other game has the bot's level.
+                && data.startScore % 100 == 1 && data.doubleOut is bool
+                && (!data.keys().hasAny(['doubleIn']) || data.doubleIn is bool))
+            : !data.keys().hasAny(['startScore', 'doubleOut', 'doubleIn']))
+        // The Invisible Man (no bot, a dart limit): its limit in place of a level, 501 (Double In and Double
+        // Out as chosen, since Dec 14, 2026), no bot's darts. Every other game has the bot's level.
         && (data.keys().hasAny(['dartLimit'])
             ? (data.dartLimit is int && data.dartLimit >= 9 && data.dartLimit <= 60
-                && data.kind == 'x01' && data.startScore == 501 && data.doubleOut == true && data.botDarts.size() == 0
+                && data.kind == 'x01' && data.startScore == 501 && data.botDarts.size() == 0
                 && !data.keys().hasAny(['rank', 'botModel', 'botTarget', 'botStyle', 'ladder'])
                 && (!data.keys().hasAny(['limitAuto']) || data.limitAuto is bool))
             : (data.keys().hasAll(['rank']) && data.rank in ['beginner', 'casual', 'club', 'league', 'pro'] && !data.keys().hasAny(['limitAuto'])))
@@ -151,7 +152,7 @@ service cloud.firestore {
       return data.keys().hasOnly(['uid', 'timestamp', 'kind', 'startScore', 'doubleOut', 'first', 'result',
           'durationSec', 'rounds', 'playerName', 'playerEmail', 'opponentName', 'opponentEmail',
           'playerAvg', 'opponentAvg', 'playerScore', 'opponentScore', 'playerDarts', 'opponentDarts', 'log',
-          'matchId', 'leg', 'legsToWin'])
+          'matchId', 'leg', 'legsToWin', 'doubleIn'])
         && data.keys().hasAll(['uid', 'timestamp', 'kind', 'result', 'playerName', 'playerEmail', 'opponentName',
           'opponentEmail', 'playerDarts', 'opponentDarts'])
         && data.uid == request.auth.uid
@@ -160,8 +161,9 @@ service cloud.firestore {
         && (data.kind == 'x01'
             ? (data.keys().hasAll(['startScore', 'doubleOut'])
                 && data.startScore is int && data.startScore >= 201 && data.startScore <= 701
-                && data.startScore % 100 == 1 && data.doubleOut is bool)
-            : !data.keys().hasAny(['startScore', 'doubleOut']))
+                && data.startScore % 100 == 1 && data.doubleOut is bool
+                && (!data.keys().hasAny(['doubleIn']) || data.doubleIn is bool))
+            : !data.keys().hasAny(['startScore', 'doubleOut', 'doubleIn']))
         && (!data.keys().hasAny(['first']) || data.first in ['player', 'bot'])
         && data.result in ['won', 'lost', 'abandoned']
         && data.playerName is string && data.playerName.size() <= 60

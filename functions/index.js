@@ -249,7 +249,8 @@ function mapBotGameToTimeLeft(game, gameId, syncStatus = "active") {
   const botDarts = Array.isArray(game.botDarts) ? Math.min(game.botDarts.length, 600) : 0;
   const durationSec = cleanNumber(game.durationSec, 0, 86400, 0);
 
-  const gameName = kind === "cricket" ? "Cricket" : `${startScore || 501}${doubleOut ? "" : " straight out"}`;
+  const doubleIn = kind === "x01" ? game.doubleIn === true : null;
+  const gameName = kind === "cricket" ? "Cricket" : `${startScore || 501}${doubleIn ? " double in" : ""}${doubleOut ? "" : " straight out"}`;
   const rankName = BOT_RANK_NAMES[rank];
   const resultWord = { won: "Won", lost: "Lost", abandoned: "Unfinished" }[result];
   const averageName = kind === "cricket" ? "marks per round" : "three-dart average";
@@ -627,7 +628,7 @@ function versusRecipients(game) {
 function versusSummary(game) {
   const kind = game.kind === "cricket" ? "cricket" : "x01";
   const startScore = kind === "x01" && Number.isInteger(game.startScore) ? game.startScore : null;
-  const gameName = kind === "cricket" ? "Cricket" : `${startScore || 501}${game.doubleOut === false ? " straight out" : ""}`;
+  const gameName = kind === "cricket" ? "Cricket" : `${startScore || 501}${kind === "x01" && game.doubleIn === true ? " double in" : ""}${game.doubleOut === false ? " straight out" : ""}`;
   const names = [cleanString(game.playerName, 60) || "Player 1", cleanString(game.opponentName, 60) || "Player 2"];
   const result = ["won", "lost", "abandoned"].includes(game.result) ? game.result : "abandoned";
   const winner = result === "won" ? names[0] : result === "lost" ? names[1] : null;
