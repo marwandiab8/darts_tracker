@@ -72,6 +72,39 @@ const { check, failed } = H.checker();
     g = await gameWhen((x) => x.turn === "bot" && x.visits.length === 3);
     check(!!g, "ENTER passes the turn");
 
+    // ---- a finger that slides as it lands ---------------------------------------------------------------
+    // The tap still counts (once), a slide to another button is nothing, and the screen does not move
+    // under a finger on the numbers; the players' panels on top still scroll the page.
+    const cdp = await page.context().newCDPSession(page);
+    const centre = (sel) => page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    const drag = async (from, to, steps = 6) => {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from.x, y: from.y, id: 1 }] });
+      for (let i = 1; i <= steps; i += 1) {
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps, id: 1 }] });
+        await H.sleep(16);
+      }
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await H.sleep(250);
+    };
+    check(await page.$eval("#ckPage .ck-rows", (e) => getComputedStyle(e).touchAction) === "none" && await page.$eval("#ckPage .ck-foot", (e) => getComputedStyle(e).touchAction) === "none", "the numbers and the buttons don't hand a moving finger to the page");
+    const y0 = await page.evaluate(() => { window.scrollTo(0, 0); return window.scrollY; });
+    let c = await centre('#ckPage [data-ck="S19"]');
+    await drag({ x: c.x - 8, y: c.y - 7 }, { x: c.x + 8, y: c.y + 7 });
+    g = await gameWhen((x) => x.turn === "bot" && x.darts.bot.length === 4);
+    check(g && g.marks.bot[19] === 1 && g.darts.bot[3].s === "S19", "a finger that slides across the 19 still counts, once: " + JSON.stringify(g && { m: g.marks.bot[19], n: g.darts.bot.length }));
+    const c18 = await centre('#ckPage [data-ck="S18"]'), c16 = await centre('#ckPage [data-ck="S16"]');
+    await drag(c18, c16, 10);
+    g = (await live()).game;
+    check(g.darts.bot.length === 4 && !g.marks.bot[18] && !g.marks.bot[16], "a finger dragged from the 18 down to the 16 throws nothing");
+    check(await page.evaluate(() => window.scrollY) === y0, "and the page did not move under it");
+    const head = await centre("#ckPage .ck-pl.you");
+    await drag(head, { x: head.x, y: head.y - 120 }, 10);
+    check(await page.evaluate(() => window.scrollY) > y0, "a finger on a player's panel still scrolls the page");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await act("undo");
+    g = await gameWhen((x) => x.turn === "bot" && x.darts.bot.length === 3);
+    check(g && !g.marks.bot[19], "UNDO takes the slid dart back");
+
     // ---- UNDO: back through the turns ---------------------------------------------------------------------
     await act("undo");
     g = await gameWhen((x) => x.turn === "player" && x.visits.length === 2 && x.visitDarts.length === 3);

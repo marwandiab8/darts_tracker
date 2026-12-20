@@ -292,12 +292,17 @@
   .ck .ck-act:disabled { opacity: .45; cursor: not-allowed; }
   .ck-msg { min-height: 20px; margin-top: 6px; font-size: 14px; line-height: 20px; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ck-msg.edit { color: #bbf7d0; } .ck-msg.warn { color: #fca5a5; }
+  /* A finger that slides as it lands must not drag the screen: the numbers, the darts and the buttons hold
+     still under it (the players' panels on top still scroll the page). */
+  .ck-rows, .ck-turn, .ck-foot { touch-action: none; }
   /* In Board mode it takes the screen under the top bar (the target, the board, the dart boxes, the strip
      and the buttons give way to it), sized to be read from the oche. */
   .bm > .ck { display: none; }
   .bm.ckb .bm-hero, .bm.ckb .bm-board, .bm.ckb .bm-slots, .bm.ckb .bm-strip, .bm.ckb .bm-pad { display: none; }
   .bm.ckb > .ck { display: grid; grid-row: 2 / -1; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto auto; width: 100%; max-width: 900px; margin: 0 auto; min-height: 0;
     --ck-row: 44px; --ck-mark: clamp(34px, 5.6vh, 76px); }
+  .bm.ckb { overscroll-behavior: none; }
+  @media (min-width: 621px) { .bm.ckb .bm-top, .ck.full { touch-action: none; } }
   .ck.full .ck-head { margin-bottom: 10px; gap: 12px; }
   .ck.full .ck-name { font-size: clamp(20px, 2.8vh, 30px); }
   .ck.full .ck-pts { font-size: clamp(56px, 11vh, 132px); }
@@ -3250,9 +3255,41 @@
     }
     passTurn();
   }
+  const ckButton = (el) => { const b = el && el.closest ? el.closest("[data-ck],[data-ck-act],[data-ck-dart]") : null; return b && !b.disabled ? b : null; };
+  const ckKey = (b) => (b.dataset.ck ? "n:" + b.dataset.ck : b.dataset.ckDart != null ? "d:" + b.dataset.ckDart : "a:" + b.dataset.ckAct);
+  // A tap counts where the finger lifts, as long as it is still on the button it came down on. A finger
+  // that slides a little as it lands is still a tap (the browser drops its click, so the dart was lost),
+  // and one that slides to another button is nothing. The click that follows a counted tap is skipped.
+  // (The buttons that open something - a dart to fix, the name - stay on the click.)
+  let ckPress = null, ckTapAt = 0;
+  function ckDown(e) {
+    ckTapAt = 0;
+    const b = e.isPrimary !== false && !(e.pointerType === "mouse" && e.button !== 0) ? ckButton(e.target) : null;
+    ckPress = b ? { id: e.pointerId, key: ckKey(b) } : null;
+  }
+  function ckUp(e) {
+    const press = ckPress;
+    ckPress = null;
+    if (!press || press.id !== e.pointerId) return;
+    const b = ckButton(document.elementFromPoint(e.clientX, e.clientY));
+    if (!b || !e.currentTarget.contains(b) || ckKey(b) !== press.key) return;
+    if (!b.dataset.ck && !/^(miss|undo|enter)$/.test(b.dataset.ckAct || "")) return;
+    ckTapAt = e.timeStamp || 1;
+    ckDo(b);
+  }
   function ckClick(e) {
-    const b = e.target.closest("[data-ck],[data-ck-act],[data-ck-dart]");
-    if (!b || b.disabled) return;
+    if (ckTapAt && e.detail !== 0 && e.timeStamp - ckTapAt < 700) { ckTapAt = 0; return; }
+    const b = ckButton(e.target);
+    if (b) ckDo(b);
+  }
+  function ckListen(host) {
+    host.addEventListener("click", ckClick);
+    if (!window.PointerEvent) return;
+    host.addEventListener("pointerdown", ckDown);
+    host.addEventListener("pointerup", ckUp);
+    host.addEventListener("pointercancel", () => { ckPress = null; });
+  }
+  function ckDo(b) {
     if (b.dataset.ck) { ckThrow(b.dataset.ck); return; }
     if (b.dataset.ckDart != null) { if (botBoard && botBoard.openFix) botBoard.openFix(Number(b.dataset.ckDart)); return; }
     const act = b.dataset.ckAct;
@@ -3261,7 +3298,7 @@
     else if (act === "enter") ckEnter();
     else if (act === "rename") renameOpponent();
   }
-  $("ckPage").addEventListener("click", ckClick);
+  ckListen($("ckPage"));
   // Board mode's copy: under its top bar, in place of the target, the board, the dart boxes and the strip.
   const ckFull = botBoard ? document.createElement("div") : null;
   if (ckFull) {
@@ -3269,7 +3306,7 @@
     ckFull.setAttribute("role", "group");
     ckFull.setAttribute("aria-label", "Cricket scoreboard");
     botBoard.el.appendChild(ckFull);
-    ckFull.addEventListener("click", ckClick);
+    ckListen(ckFull);
   }
 
   // A big moment, on every device showing Board mode (each device calls out each finished visit).
