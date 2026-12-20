@@ -215,7 +215,7 @@ service cloud.firestore {
       return data.keys().hasOnly(['uid', 'setup', 'station', 'ask'])
         && data.uid == uid
         && (!data.keys().hasAny(['setup']) || (data.setup is map
-            && (!data.setup.keys().hasAny(['cameras']) || (data.setup.cameras is list && data.setup.cameras.size() <= 2))))
+            && (!data.setup.keys().hasAny(['cameras']) || (data.setup.cameras is list && data.setup.cameras.size() <= 3))))
         && (!data.keys().hasAny(['station']) || data.station is map)
         && (!data.keys().hasAny(['ask']) || data.ask is map);
     }
@@ -227,7 +227,7 @@ service cloud.firestore {
       // Each camera's latest picture, as a JPEG data URL (a document holds at most 1 MiB).
       match /stills/{camera} {
         allow read, delete: if signedIn() && request.auth.uid == uid;
-        allow create, update: if signedIn() && request.auth.uid == uid && camera in ['0', '1']
+        allow create, update: if signedIn() && request.auth.uid == uid && camera in ['0', '1', '2']
           && request.resource.data.keys().hasOnly(['jpeg', 'width', 'height', 'label', 'taken', 'for'])
           && request.resource.data.jpeg is string && request.resource.data.jpeg.size() <= 900000;
       }

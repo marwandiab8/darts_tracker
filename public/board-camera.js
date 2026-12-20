@@ -12,6 +12,9 @@
   // In the pages BoardVision is loaded first; under Node (the tests) it is required here.
   const V = root.BoardVision || (typeof module === "object" && module.exports && typeof require === "function" ? require("./board-vision.js") : undefined);
   const KEY = "dt_cameraSetup";
+  // The most cameras a setup can have: two beside the board, or three round it (Autodarts-style, on
+  // the light ring). OBS's side-by-side picture is still two halves.
+  const MAX_CAMERAS = 3;
 
   function load() {
     try {
@@ -110,7 +113,11 @@
     const lost = cams.map((c, i) => (found[i] ? -1 : i)).filter((i) => i >= 0), cam = cams[lost[0]];
     let text;
     if (cams.length > 1 && lost.length === cams.length) text = "The cameras aren't plugged in.";
-    else if (cams.filter((c) => c.label === cam.label).length > 1) text = `Only one of the two "${cam.label}" cameras is plugged in. Check the other one's cable.`;
+    else if (cams.filter((c) => c.label === cam.label).length > 1) {
+      const of = cams.filter((c) => c.label === cam.label).length, missing = lost.filter((i) => cams[i].label === cam.label).length;
+      text = of === 2 ? `Only one of the two "${cam.label}" cameras is plugged in. Check the other one's cable.`
+        : `${missing} of the ${of} "${cam.label}" cameras ${missing === 1 ? "isn't" : "aren't"} plugged in. Check their cables.`;
+    }
     else text = explain({ name: "NotFoundError" }, cam.label);
     return Object.assign(new Error(text), { missing: true });
   }
@@ -246,7 +253,7 @@
         if (video && video.parentNode) video.parentNode.removeChild(video);
       }
     }
-    const found = single.length ? single.sort((x, y) => y.cal.refined.edges - x.cal.refined.edges).slice(0, 2) : busy.length ? [] : halves.slice(0, 2);
+    const found = single.length ? single.sort((x, y) => y.cal.refined.edges - x.cal.refined.edges).slice(0, MAX_CAMERAS) : busy.length ? [] : halves.slice(0, 2);
     const side = (c) => { const pose = V.cameraPose(c.cal.H, c.cal.width, c.cal.height, c.cal.lens ? { x: c.cal.lens.cx, y: c.cal.lens.cy } : null); return pose ? pose.x : 0; };
     if (single.length) found.sort((x, y) => side(x) - side(y));
     return { cameras: found.map((c) => ({ deviceId: c.deviceId, label: c.label, cal: Object.assign({ at: Date.now() }, c.cal) })), busy };
@@ -274,9 +281,45 @@
   // `fits` and `tried` are, for each calibration, its match on the board this way and the other
   // (refineCalibration's result, or null where it didn't fit). More of them fitting wins; as many,
   // fitting nearer where they were calibrated (by more than a few mm in all) wins.
+  const fitScore = (list) => list.reduce((total, f) => total + (f ? 1000 - f.refined.shift : 0), 0);
   function otherWayFits(fits, tried) {
-    const score = (list) => list.reduce((total, f) => total + (f ? 1000 - f.refined.shift : 0), 0);
-    return score(tried) > score(fits) + 3;
+    return fitScore(tried) > fitScore(fits) + 3;
+  }
+
+  // Every order of 0..n-1, the identity first.
+  function orders(n) {
+    const out = [];
+    const go = (prefix, left) => {
+      if (!left.length) { out.push(prefix); return; }
+      left.forEach((x, k) => go(prefix.concat([x]), left.slice(0, k).concat(left.slice(k + 1))));
+    };
+    go([], [...Array(n).keys()]);
+    return out;
+  }
+
+  // Which camera each calibration belongs on, for cameras that look the same to the computer (two
+  // or three of one model, which can come back from being unplugged in any order). `fitAt(i, j)`
+  // is calibration i's match on camera j's picture (refineCalibration's result, or null). The
+  // order as saved is kept unless another fits clearly better (as otherWayFits says); each match
+  // is worked out at most once. With two cameras this is exactly "try the two the other way round".
+  // Returns { order: for each calibration, the camera it goes with; fits; swapped }.
+  function bestOrder(n, fitAt) {
+    const cache = new Map();
+    const fit = (i, j) => {
+      const key = i * 16 + j;
+      if (!cache.has(key)) cache.set(key, fitAt(i, j));
+      return cache.get(key);
+    };
+    const all = orders(n), same = all[0];
+    const base = same.map((j, i) => fit(i, j));
+    let best = { order: same, fits: base, swapped: false }, bestScore = -Infinity;
+    for (const order of all.slice(1)) {
+      const tried = order.map((j, i) => fit(i, j));
+      if (!otherWayFits(base, tried)) continue;
+      const score = fitScore(tried);
+      if (score > bestScore) { best = { order, fits: tried, swapped: true }; bestScore = score; }
+    }
+    return best;
   }
 
   // A camera's picture once it has had a moment to settle its exposure.
@@ -369,13 +412,16 @@
         // Each calibration checked against what its camera shows now (null: it couldn't be).
         const fit = (i, entry) => (recheck ? snap(cams[i].cal, entry.still, shared(i), { taps: false }) : null);
         let fits = order.map((entry, i) => fit(i, entry));
-        // Two cameras of one model look the same to the computer, so they can come back plugged in
-        // the other way round. When a calibration doesn't fit its camera (or only far from where it
-        // was: two cameras close together can seem to fit each other's), try the two the other way
-        // round, and keep whichever way fits the board better.
-        if (recheck && order.length === 2 && order[0] !== order[1] && fits.some((f) => !f || f.refined.shift > MOVED_MM)) {
-          const other = [order[1], order[0]], tried = other.map((entry, i) => fit(i, entry));
-          if (otherWayFits(fits, tried)) { order = other; fits = tried; swapped = true; }
+        // Cameras of one model look the same to the computer, so they can come back plugged in
+        // in another order. When a calibration doesn't fit its camera (or only far from where it
+        // was: two cameras close together can seem to fit each other's), try them the other way
+        // round (with three, every other order), and keep whichever fits the board better. Not for
+        // views that share one camera (OBS side by side): those can't have been swapped.
+        const distinct = new Set(order).size === order.length;
+        if (recheck && order.length >= 2 && distinct && fits.some((f) => !f || f.refined.shift > MOVED_MM)) {
+          const was = order, known = fits;
+          const best = bestOrder(was.length, (i, j) => (i === j ? known[i] : fit(i, was[j])));
+          if (best.swapped) { order = best.order.map((j) => was[j]); fits = best.fits; swapped = true; }
         }
         const using = [];
         order.forEach((entry, i) => {
@@ -540,7 +586,7 @@
   //                calibration stands, and `calibrated` how the last "calibrate again" went.
   //       ask      { still, clear, calibrate }: requests from other computers (an id each): send
   //                fresh pictures; the board is clear now; calibrate every camera afresh.
-  //   cameraStations/{uid}/stills/{0|1}    { jpeg, width, height, label, taken, for }: each camera's picture
+  //   cameraStations/{uid}/stills/{0|1|2}  { jpeg, width, height, label, taken, for }: each camera's picture
   //   cameraStations/{uid}/events/latest   { seq, events, updated }: the last 20 events, each with
   //                a rising `seq`, as the watcher gives them (darts, take-outs...), slimmed down.
 
@@ -1113,7 +1159,7 @@
       const done = cams.map((c, i) => results[i]);
       await saveCameras(next, { station: { calibrated: { for: id || "", at: Date.now(), cameras: done.map(slimResult) } } });
       const bad = done.map((r, i) => (r.ok ? -1 : i)).filter((i) => i >= 0);
-      if (!bad.length) say(`Calibrated ${cams.length > 1 ? "both cameras" : "the camera"} to the board.`);
+      if (!bad.length) say(`Calibrated ${cams.length > 2 ? `all ${cams.length} cameras` : cams.length > 1 ? "both cameras" : "the camera"} to the board.`);
       else say(`${bad.map((i) => camName(cams, i)).join(" and ")}: the board couldn't be made out (something in the way, too dark, or part of it out of the picture), so ${bad.length > 1 ? "they keep" : "it keeps"} the calibration from before.`, true);
       tellCameras();
       // Watching carries on with the new calibrations: the account's change brings reconcile round.
@@ -1175,7 +1221,7 @@
         if (!again) {
           const wrong = trouble();
           say(`Watching with ${calibrated.length} camera${calibrated.length > 1 ? "s" : ""}. Darts go to your games on any computer.`
-            + (w.swapped ? " (Camera 1 and camera 2 had been plugged in the other way round: swapped back.)" : "") + wrong, !!wrong);
+            + (w.swapped ? ` (${w.cameras.length > 2 ? "The cameras" : "Camera 1 and camera 2"} had been plugged in the other way round: swapped back.)` : "") + wrong, !!wrong);
         }
       } catch (error) {
         if (watcher !== w) return; // stopped meanwhile: no longer this watcher's to report
@@ -1517,7 +1563,7 @@
         busy = busy.then(() => calibrateNow("")).catch((error) => say("Couldn't calibrate: " + error.message, true));
         return busy;
       },
-      // This computer's cameras for the station (up to two; null for none). A camera of another
+      // This computer's cameras for the station (up to MAX_CAMERAS; null for none). A camera of another
       // model loses its calibration. One of the same model keeps it: two of a model can come back
       // with each other's ids when plugged in again, and the station tells them apart by what they see.
       async choose(list) {
@@ -1528,9 +1574,11 @@
           doc = snap.exists ? snap.data() : null;
         }
         const before = chosen();
-        const cameras = list.slice(0, 2).map((c, i) => {
+        const cameras = list.slice(0, MAX_CAMERAS).map((c, i) => {
           if (!c) return null;
-          const old = before[i];
+          // Its calibration: the saved camera with its id (wherever it was in the list: Camera 2 left
+          // empty moves Camera 3 up), else the one that was in its place, if of the same model.
+          const old = before.find((b) => b && b.deviceId && b.deviceId === c.deviceId) || before[i];
           const same = old && (old.deviceId === c.deviceId || (!!old.label && old.label === c.label));
           return { deviceId: c.deviceId, label: c.label, cal: same && old.cal ? old.cal : null };
         }).filter(Boolean);
@@ -1823,7 +1871,7 @@
   }
 
   root.DartCamera = {
-    KEY, load, save, ready, listCameras, requestAccess, openStream, videoFor, still, pixelsOf, lensOptions, snap, explain, resolve, matchCameras, otherWayFits, createWatcher,
+    KEY, MAX_CAMERAS, load, save, ready, listCameras, bestOrder, orders, missingError, requestAccess, openStream, videoFor, still, pixelsOf, lensOptions, snap, explain, resolve, matchCameras, otherWayFits, createWatcher,
     isOnline, hasStation, stationHere, thresholdFloor, slimEvent, createStation, createRemoteWatcher, createLocalWatcher, getStation, chooseWatcher, requestStills, requestCalibration, saveStationSetup, setStationOptions,
     visitAsked, visitDartsAt, VISIT_RENEW_MS, VISIT_LEASE_MS,
     calibrateFrom, findBoardCameras, GOOD_EDGES, GOOD_RMS,
