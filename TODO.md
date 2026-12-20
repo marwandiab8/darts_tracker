@@ -1,5 +1,17 @@
 # Where we left off (darts tracker)
 
+## Cricket's scoreboard (2026-12-19)
+
+After a Cricket game against Shawn ("not very easy to enter the score and to see what we closed"), Cricket
+is now played on a scoreboard laid out like DartConnect's: the numbers down the middle with a D and a T
+button each, a player's marks on each side, the points on top, MISS / UNDO / ENTER underneath, on the game
+screen and in Board mode (`docs/bot-practice.md`, "Cricket's scoreboard"). Checked in headless Chrome only
+(`tests/e2e/practice-cricket.e2e.cjs`: a phone, an iPad upright and on its side). To check on the real iPad
+and phone: the size of the buttons and the marks from the oche, and a game with the cameras on (their darts
+go on the scoreboard; a tap on one of the turn's darts fixes it). DartConnect's own guide pages would not
+load that day, so the layout follows its Marksman description (each number flanked by Double and Triple,
+one tap a dart, three taps a turn) and not a screenshot: say what differs from the real thing.
+
 ## Cameras after they were moved (2026-11-30; committed and deployed Dec 1)
 
 Marwan moved the two board cameras on Nov 30 and found the reads slow and off. Checked that night (details in

@@ -341,6 +341,7 @@
     return {
       el,
       moment,
+      openFix, // (i): the fix sheet for dart i of the view, for a page that draws the darts itself
       show(on) {
         show(el, on);
         document.body.classList.toggle("bm-open", !!on);

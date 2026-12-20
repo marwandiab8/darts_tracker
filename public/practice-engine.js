@@ -57,6 +57,24 @@
     return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius };
   }
 
+  // A dart entered by its name, not by where it landed (the Cricket scoreboard's buttons: a number,
+  // its Double, its Triple, the bull, MISS): a point in the middle of that bed that throwDart scores
+  // as that dart, marked k (keyed) so the dart is kept without a landing point - it counts and is
+  // replayed like any other, but is not drawn on the board or the heat map. fill: one of the misses
+  // ENTER adds for the darts of a visit that were not entered (f), so Undo can take them off together.
+  function labelPoint(label, fill) {
+    let p;
+    if (label === "DB") p = { x: 0, y: 0 };
+    else if (label === "SB") p = { x: 0, y: -(GEOM.bullIn + GEOM.bullOut) / 2 };
+    else {
+      const m = /^([SDT])(\d{1,2})$/.exec(String(label || ""));
+      p = m && SEG_ORDER.includes(Number(m[2])) ? aimPoint(m[2], m[1]) : { x: 0, y: -(GEOM.edge + 0.06) };
+    }
+    const out = { x: round3(p.x), y: round3(p.y), k: 1 };
+    if (fill) out.f = 1;
+    return out;
+  }
+
   // --- randomness --------------------------------------------------------------------------------
 
   function mulberry32(seed) {
@@ -371,10 +389,15 @@
     const hit = classify(Number(position.x), Number(position.y));
     game.undo.push(snapshot(game));
     game.visitDarts.push(hit.label);
-    game.darts[who].push({ x: round3(position.x), y: round3(position.y), s: hit.label });
+    // A dart entered by its name (labelPoint: position.k) has no landing point: only what it scored.
+    const keyed = !!position.k;
+    game.darts[who].push(keyed ? { s: hit.label } : { x: round3(position.x), y: round3(position.y), s: hit.label });
     // What was entered, so the game can be replayed after an earlier visit is corrected.
     if (!game.visitInput) game.visitInput = { t: "b", pts: [] };
-    game.visitInput.pts.push({ x: round3(position.x), y: round3(position.y) });
+    const entered = { x: round3(position.x), y: round3(position.y) };
+    if (keyed) entered.k = 1;
+    if (position.f) entered.f = 1;
+    game.visitInput.pts.push(entered);
 
     let event = "ok", doubledIn = false;
     if (game.kind === "x01") {
@@ -1223,6 +1246,21 @@
     }
     return run(game.turn, game.visitDarts || []);
   }
+  // The visit in progress, and its last dart was entered by its name (the Cricket scoreboard's
+  // buttons): such a visit waits for ENTER even when it has its three darts, as on a scorer's tablet.
+  function keyedLast(game) {
+    const pts = game && game.visitInput && game.visitInput.t === "b" ? game.visitInput.pts : null;
+    return !!(pts && pts.length && pts[pts.length - 1].k);
+  }
+  // The Cricket scoreboard, row by row (20 to 15, then the bull): each side's marks, whether both have
+  // closed the number (dead: nothing on it counts any more), and who scores on it (closed it while the
+  // other side hasn't), or null.
+  function cricketBoard(game) {
+    return CRICKET_NUMBERS.map((n) => {
+      const p = game.marks.player[n], b = game.marks.bot[n];
+      return { n, name: n === 25 ? "Bull" : String(n), player: p, bot: b, dead: p >= 3 && b >= 3, scorer: p >= 3 && b < 3 ? "player" : b >= 3 && p < 3 ? "bot" : null };
+    });
+  }
   function cricketWords(label, e) {
     const read = label === "MISS" ? "Miss" : label === "DB" ? "Bull" : label === "SB" ? "25" : label;
     const parts = [];
@@ -1254,7 +1292,8 @@
       const w = game.kind === "x01" ? dartWords(label, left, doubleOut) : cricketWords(label, effects[i] || { number: 0, marks: 0, points: 0 });
       if (game.kind === "x01" && w.sub !== "Bust") left -= w.points;
       const p = pos[i];
-      return Object.assign(w, { index: i, x: p && Number.isFinite(p.x) ? p.x : undefined, y: p && Number.isFinite(p.y) ? p.y : undefined });
+      const at = p && !p.k && Number.isFinite(p.x) && Number.isFinite(p.y); // (a dart entered by its name has no landing point)
+      return Object.assign(w, { index: i, x: at ? p.x : undefined, y: at ? p.y : undefined });
     });
     const bust = cur ? !!game.visitBust : !!visit.bust;
     const scored = game.kind !== "x01" ? 0 : bust ? 0 : start - (cur ? game.remaining[who] : visit.remaining);
@@ -1288,7 +1327,10 @@
     if (!game.visitInput || game.visitInput.t !== "b") return { error: "Only darts entered on the board can be fixed." };
     const pts = game.visitInput.pts.slice();
     if (!pts[i] || !position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return { error: "There is no such dart." };
+    // A dart that had no landing point (entered by its name) still has none once it is fixed.
+    const keyed = !!(pts[i].k || position.k);
     pts[i] = { x: round3(position.x), y: round3(position.y) };
+    if (keyed) pts[i].k = 1;
     while (game.visitDarts.length) if (!undoDart(game)) break;
     game.winner = null; game.visitDone = false;
     let used = 0;
@@ -1303,7 +1345,9 @@
   // Undo across visits, one dart at a time, from any device: a dart of the visit in progress; or,
   // with none, the last visit of a side that can undo (yours; both sides with two players) is opened
   // again without its last dart, and every visit after it (the bot's) is taken off - the bot throws
-  // it again. A visit typed as a total goes as a whole. The game is changed in place. Returns
+  // it again. A visit typed as a total goes as a whole. A visit ENTER closed early (the Cricket
+  // scoreboard: the darts not entered filled in as misses, marked f) opens again as it was before
+  // ENTER, with the darts that were entered. The game is changed in place. Returns
   // { kind: "dart" | "visit", removed } or null.
   function stepBack(game, sides) {
     const can = sides || ["player"];
@@ -1320,7 +1364,13 @@
     const r = replayVisits(gameOptions(game), game.visits.slice(0, idx));
     if (r.error) return null;
     const g = r.game;
-    if (v.input.t === "b") for (const p of v.input.pts.slice(0, -1)) throwDart(g, p);
+    if (v.input.t === "b") {
+      let keep = v.input.pts.length;
+      while (keep > 0 && v.input.pts[keep - 1].f) keep -= 1;
+      // No such misses: without its last dart; or, tapped on the scoreboard, whole and waiting for ENTER again.
+      if (keep === v.input.pts.length && !v.input.pts[keep - 1].k) keep -= 1;
+      for (const p of v.input.pts.slice(0, keep)) throwDart(g, p);
+    }
     const removed = game.visits.length - idx - 1;
     Object.keys(game).forEach((k) => { delete game[k]; });
     Object.assign(game, g);
@@ -1467,12 +1517,15 @@
     RANKS,
     classify,
     aimPoint,
+    labelPoint,
     mulberry32,
     rankById,
     botThrow,
     botAim,
     cricketAim,
     cricketDartEffects,
+    cricketBoard,
+    keyedLast,
     checkoutRoute,
     fewestDarts,
     setupShot,
