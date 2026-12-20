@@ -272,10 +272,10 @@ body.bm-open { overflow: hidden; }
   .bm .bm-pad .u { grid-column: span 4; min-height: 52px; }
   /* Cricket's marks board takes three rows of the strip: lower rows, and the dart boxes side-on (the number
      beside the dart), so they still fit. */
-  .bm.ck .bm-cell { height: 40px; }
-  .bm.ck .bm-cell.ck-mark { font-size: 26px; }
-  .bm.ck .bm-slot { grid-template-columns: auto minmax(0, 1fr); align-content: center; padding: 8px 12px; gap: 2px 10px; }
-  .bm.ck .bm-slot .n { grid-row: span 2; width: 34px; height: 34px; font-size: 17px; }
+  .bm.ck-strip .bm-cell { height: 40px; }
+  .bm.ck-strip .bm-cell.ck-mark { font-size: 26px; }
+  .bm.ck-strip .bm-slot { grid-template-columns: auto minmax(0, 1fr); align-content: center; padding: 8px 12px; gap: 2px 10px; }
+  .bm.ck-strip .bm-slot .n { grid-row: span 2; width: 34px; height: 34px; font-size: 17px; }
   /* The right column is short on height: tighter rows beside the target, and the checkout chips a size down. */
   .bm-side { gap: 10px; }
   .bm-opp { padding: 6px 14px; }

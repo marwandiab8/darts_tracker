@@ -24,6 +24,7 @@ How it is kept: one document, `savedPlayers/{uid}`, with a map of players (`name
 Playing works as it does against the bot, with these differences:
 
 - Each player enters their own darts, by board or keypad, and the turn passes to the other player after the third dart (or when Enter is pressed, if "Press Enter" is on). The status line says whose turn it is.
+- **Cricket** (since 2026-12-19) is played on its scoreboard, laid out like DartConnect's: the numbers down the middle with a D and a T button each, your marks on the left and the other player's on the right, the points on top. Tap each dart (the number, D or T), then ENTER; UNDO goes back a dart and back through both players' turns. A tap on the other player's name changes it. See "Cricket's scoreboard" in [bot-practice.md](bot-practice.md).
 - Either player's last visit can be corrected: "Edit Alex's last visit" and "Edit Sam's last visit" are both shown, and correcting one leaves the other's darts as entered.
 - Scores are announced for both, in the same voice (see `docs/bot-practice.md` for how the caller's energy changes with the score - that applies here too, just without the bot's lower pitch).
 - Only your own darts, from any game type, go into "Yours" on the heat map. The second player's darts are not counted as "The bot's".

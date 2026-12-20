@@ -135,23 +135,26 @@ const { check, failed } = H.checker();
     check(b.nextCo && b.chipPx >= 34, "the route is the big green kind (" + b.chipPx + "px chips)");
     check(b.targetClass === "you", "and the 81 is green, your throw: " + b.targetClass);
 
-    // ---- cricket: the marks board (who closed what), and what each dart did ----------------------------
+    // ---- cricket: the scoreboard takes the screen (who closed what), with the cameras' darts on it -----------
     const gck = E.createGame({ kind: "cricket", first: "player" });
     for (const v of [["T20", "S20", "S19"], ["T20", "S19", "MISS"]]) { for (const l of v) E.throwDart(gck, at(l)); E.endVisit(gck); }
     await inject(gck, { kind: "cricket" });
     await until(async () => /watching the board/i.test(await ipad.$eval("#camStatus", (e) => e.textContent)), 15000);
-    const ckCells = () => ipad.evaluate(() => [...document.querySelectorAll("#boardMode .bm-cell")].map((c) => c.textContent + (c.classList.contains("ck-closed") ? "*" : "")).join(" "));
-    let cells = await until(async () => { const c = await ckCells(); return /Bull/.test(c) ? c : null; }) || await ckCells();
-    check(cells.replace(/\s+/g, " ").trim() === "You ⊗* / 20* 19 18 17 16 15 Bull Bot ⊗* /", "cricket: the marks board, both closed the 20s (faded), one mark each on 19: " + JSON.stringify(cells));
-    b = await bm();
-    check(b.slots.join(" / ") === "T20|3 marks, closed / S19|1 mark / Miss|0", "the bot's visit stays on the board, each dart saying what it did: " + b.slots.join(" / "));
-    check(/Club bot\s*4\s*marks/.test(b.info) && /Your throw · points/i.test(b.label) && b.target === "20" && b.targetClass === "you", "its line, and your 20 points in green: " + b.info + " | " + b.label + " " + b.target);
-    check(/Close\s*19/i.test(b.next), "the number to go for: " + b.next);
+    const ck = () => ipad.evaluate(() => {
+      const b = document.getElementById("boardMode"), q = (sel) => b.querySelector(sel), strokes = (sel) => (q(sel) ? q(sel).children.length : 0);
+      const row = (n) => ({ you: strokes(`.ck-row[data-n="${n}"] .ck-m.you svg`), bot: strokes(`.ck-row[data-n="${n}"] .ck-m.bot svg`), dead: q(`.ck-row[data-n="${n}"]`).classList.contains("dead") });
+      return { on: b.classList.contains("ckb"), hero: getComputedStyle(q(".bm-hero")).display, r20: row(20), r19: row(19), you: q(".ck-pl.you .ck-pts").textContent, bot: q(".ck-pl.bot .ck-pts").textContent,
+        youOn: q(".ck-pl.you").classList.contains("on"), darts: [...b.querySelectorAll(".ck-dart")].map((d) => d.textContent + (d.classList.contains("was") ? "*" : "")).join(" "), sum: q(".ck-sum").textContent, msg: q(".ck-msg").textContent };
+    });
+    let c = await until(async () => { const x = await ck(); return x.on ? x : null; }) || await ck();
+    check(c.on && c.hero === "none", "cricket: the scoreboard in place of the target and the board");
+    check(c.r20.you === 3 && c.r20.bot === 3 && c.r20.dead && c.r19.you === 1 && c.r19.bot === 1 && !c.r19.dead, "both closed the 20s (dead, faded), one mark each on 19: " + JSON.stringify([c.r20, c.r19]));
+    check(c.you === "20" && c.bot === "0" && c.youOn, "your 20 points, and you're to throw: " + c.you + " v " + c.bot);
+    check(c.darts === "T20* 19* Miss*" && /Club bot:\s*4\s*marks/.test(c.sum), "the bot's last turn stays on the board: " + c.darts + " | " + c.sum);
     await camDart("T19");
-    b = await bm();
-    check(b.slots[0] === "T19|2 marks, closed · +19" && b.target === "39", "T19 closes 19 and scores 19 on the bot's open 19: " + b.slots[0] + " / " + b.target);
-    cells = await ckCells();
-    check(cells.startsWith("You ⊗* ⊗ "), "and the marks board has it: " + JSON.stringify(cells));
+    c = await ck();
+    check(c.r19.you === 3 && c.you === "39+19" && c.darts.startsWith("T19 ") && /3\s*marks\s*\+19/.test(c.sum), "the cameras' T19 closes 19 (2 marks) and scores 19 on the bot's open 19: " + JSON.stringify([c.r19, c.you, c.darts, c.sum]));
+    check(/Triple 19/.test(c.msg), "and the line under the buttons says what the cameras read: " + c.msg);
 
     // ---- two players: the other player's name, added during the game -------------------------------
     const gvs = E.createGame({ kind: "x01", startScore: 201, first: "player" });

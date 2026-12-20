@@ -6,7 +6,7 @@
 <title>Practice - Darts Tracker</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="nav.css?v=1">
-<link rel="stylesheet" href="board-mode.css?v=6">
+<link rel="stylesheet" href="board-mode.css?v=7">
 <style>
   :root {
     --bg: #0b0f17; --muted: #94a3b8; --text: #e5e7eb; --accent: #f59e0b; --bot: #38bdf8;
@@ -141,10 +141,6 @@
   table { width: 100%; border-collapse: collapse; }
   th, td { padding: 8px 6px; border-bottom: 1px solid var(--border); text-align: center; font-size: 14px; }
   th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
-  .cricket td.num { font-weight: 900; font-size: 20px; }
-  .cricket td.mark { font-size: 22px; font-weight: 900; }
-  .cricket tr.closed td { opacity: .4; }
-  .mark.you { color: var(--accent); } .mark.bot { color: var(--bot); }
   .log-wrap { max-height: 260px; overflow-y: auto; }
   .scroll-x { overflow-x: auto; }
   .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
@@ -238,6 +234,117 @@
   .cam-status.warn { color: var(--accent); }
   .cam-status a { color: var(--accent); font-weight: 700; }
   #nextBtn { min-width: 170px; min-height: 52px; font-size: 19px; }
+  /* The Cricket scoreboard (Dec 19, 2026), laid out like a scorer's tablet: the numbers 20 to 15 and the
+     bull down the middle, each flanked by its Double and its Triple button, one player's marks on each
+     side (/ one, X two, a circled X closed), the points on top, MISS / UNDO / ENTER underneath. One tap a
+     dart; ENTER ends the turn. It is the display and the way in, on the game screen and in Board mode. */
+  .ck { --ck-you: var(--accent); --ck-bot: var(--bot); --ck-row: 52px; --ck-mark: 38px; max-width: 560px; margin: 0 auto 10px; user-select: none; -webkit-user-select: none; font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent; }
+  .ck-head { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: stretch; margin-bottom: 8px; }
+  .ck-pl { border: 2px solid var(--border); border-radius: 14px; padding: 8px 8px 6px; text-align: center; background: rgba(0,0,0,.25); min-width: 0; display: grid; align-content: center; justify-items: center; gap: 2px; }
+  .ck-pl.on.you { border-color: var(--ck-you); background: rgba(245,158,11,.1); }
+  .ck-pl.on.bot { border-color: var(--ck-bot); background: rgba(56,189,248,.1); }
+  .ck-name { max-width: 100%; font-weight: 800; font-size: 15px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ck .ck-name.btn { background: none; border: 0; border-radius: 6px; min-height: 0; padding: 0 2px; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .ck-pts { font-size: clamp(40px, 11vw, 60px); font-weight: 950; line-height: 1; }
+  .ck-pl.you .ck-pts { color: var(--ck-you); } .ck-pl.bot .ck-pts { color: var(--ck-bot); }
+  .ck-plus { font-size: .38em; font-weight: 900; color: #86efac; margin-left: 6px; vertical-align: middle; }
+  .ck-sub { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .ck-sub b { color: var(--text); }
+  .ck-tag { font-size: 11px; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); min-height: 14px; }
+  .ck-pl.on .ck-tag { color: #fff; }
+  .ck-pl.won .ck-tag { color: #86efac; }
+  .ck-mid { display: grid; align-content: center; justify-items: center; gap: 5px; min-width: 58px; }
+  .ck-round { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 800; white-space: nowrap; }
+  .ck-arrow { font-size: 30px; line-height: 1; font-weight: 900; color: var(--muted); }
+  .ck.t-player .ck-arrow { color: var(--ck-you); } .ck.t-bot .ck-arrow { color: var(--ck-bot); }
+  .ck-pips { display: flex; gap: 5px; }
+  .ck-pips i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #64748b; }
+  .ck-pips i.on { background: #fff; border-color: #fff; }
+  .ck-rows { background: #000; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; display: grid; grid-template-rows: repeat(7, minmax(var(--ck-row), 1fr)); min-height: 0; }
+  .ck-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(46px, .7fr) minmax(64px, 1.15fr) minmax(46px, .7fr) minmax(0, 1fr); gap: 5px; align-items: stretch; padding: 3px 5px; border-top: 1px solid rgba(148,163,184,.16); min-height: 0; }
+  .ck-row:first-child { border-top: 0; }
+  .ck-m { display: grid; place-items: center; border-radius: 8px; min-height: 0; }
+  .ck-m svg { width: var(--ck-mark); height: var(--ck-mark); display: block; }
+  .ck-m.you { color: var(--ck-you); } .ck-m.bot { color: var(--ck-bot); }
+  .ck-m.shut.you { background: rgba(245,158,11,.17); } .ck-m.shut.bot { background: rgba(56,189,248,.17); }
+  .ck-m svg .f { stroke: #fff; }
+  .ck .ck-b { min-height: 0; min-width: 0; padding: 0; border-radius: 8px; border: 1px solid #6b7280; background: linear-gradient(#f3f4f6, #9ca3af); color: #111; font-weight: 900; font-size: 24px; line-height: 1; display: grid; place-content: center; justify-items: center; gap: 1px; }
+  .ck .ck-b.d { background: linear-gradient(#15803d, #14532d); color: #fff; border-color: #14532d; font-size: 20px; }
+  .ck .ck-b.t { background: linear-gradient(#93c5fd, #3b82f6); color: #0b1220; border-color: #1d4ed8; font-size: 20px; }
+  .ck .ck-b small { font-size: 11px; font-weight: 900; color: #166534; }
+  .ck .ck-b:disabled { opacity: .5; cursor: default; }
+  .ck .ck-b:active:not(:disabled), .ck .ck-act:active:not(:disabled) { transform: scale(.96); filter: brightness(1.15); }
+  .ck-row.dead .ck-m, .ck-row.dead .ck-b { opacity: .28; }
+  .ck-row.dead .ck-b.n { text-decoration: line-through; }
+  .ck-turn { display: flex; align-items: center; gap: 6px; margin-top: 8px; min-height: 40px; }
+  .ck .ck-dart { flex: 0 0 auto; min-width: 56px; min-height: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--border); background: var(--chip); color: var(--text); font-weight: 800; font-size: 17px; display: grid; place-items: center; padding: 0 8px; }
+  .ck .ck-dart.empty { color: #475569; border-style: dashed; background: none; }
+  .ck .ck-dart.hit { border-color: var(--good); color: #86efac; }
+  .ck .ck-dart.miss { color: #fca5a5; }
+  .ck .ck-dart.was { opacity: .55; }
+  .ck-sum { margin-left: auto; min-width: 0; font-weight: 800; font-size: 15px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ck-sum .m { color: var(--muted); font-weight: 700; } .ck-sum .up { color: #86efac; }
+  .ck-foot { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr); gap: 6px; margin-top: 8px; }
+  .ck .ck-act { min-height: 56px; padding: 0 6px; border-radius: 10px; font-size: 20px; font-weight: 900; border: 1px solid #6b7280; }
+  .ck .ck-act.miss { background: linear-gradient(#991b1b, #450a0a); color: #fff; border-color: #450a0a; }
+  .ck .ck-act.undo { background: linear-gradient(#facc15, #a16207); color: #111; border-color: #854d0e; }
+  .ck .ck-act.enter { background: linear-gradient(#fbbf24, #d97706); color: #111; border-color: #b45309; }
+  .ck .ck-act:disabled { opacity: .45; cursor: not-allowed; }
+  .ck-msg { min-height: 20px; margin-top: 6px; font-size: 14px; line-height: 20px; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ck-msg.edit { color: #bbf7d0; } .ck-msg.warn { color: #fca5a5; }
+  /* In Board mode it takes the screen under the top bar (the target, the board, the dart boxes, the strip
+     and the buttons give way to it), sized to be read from the oche. */
+  .bm > .ck { display: none; }
+  .bm.ckb .bm-hero, .bm.ckb .bm-board, .bm.ckb .bm-slots, .bm.ckb .bm-strip, .bm.ckb .bm-pad { display: none; }
+  .bm.ckb > .ck { display: grid; grid-row: 2 / -1; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto auto; width: 100%; max-width: 900px; margin: 0 auto; min-height: 0;
+    --ck-row: 44px; --ck-mark: clamp(34px, 5.6vh, 76px); }
+  .ck.full .ck-head { margin-bottom: 10px; gap: 12px; }
+  .ck.full .ck-name { font-size: clamp(20px, 2.8vh, 30px); }
+  .ck.full .ck-pts { font-size: clamp(56px, 11vh, 132px); }
+  .ck.full .ck-sub { font-size: clamp(16px, 2.2vh, 22px); }
+  .ck.full .ck-tag { font-size: clamp(13px, 1.8vh, 17px); min-height: 1.2em; }
+  .ck.full .ck-round { font-size: clamp(13px, 1.8vh, 17px); }
+  .ck.full .ck-arrow { font-size: clamp(36px, 6vh, 64px); }
+  .ck.full .ck-pips i { width: 14px; height: 14px; }
+  .ck.full .ck-row { gap: 8px; padding: 4px 8px; }
+  .ck.full .ck-b { font-size: clamp(26px, 4.4vh, 50px); border-radius: 10px; }
+  .ck.full .ck-b.d, .ck.full .ck-b.t { font-size: clamp(22px, 3.6vh, 40px); }
+  .ck.full .ck-b small { font-size: clamp(11px, 1.6vh, 16px); }
+  .ck.full .ck-turn { margin-top: 10px; }
+  .ck.full .ck-dart { min-width: 84px; height: 52px; font-size: 22px; border-radius: 12px; }
+  .ck.full .ck-sum { font-size: 22px; }
+  .ck.full .ck-foot { margin-top: 10px; gap: 10px; }
+  .ck.full .ck-act { min-height: 72px; font-size: 26px; border-radius: 14px; }
+  .ck.full .ck-msg { font-size: 18px; line-height: 24px; min-height: 24px; margin-top: 8px; }
+  /* A screen on its side: a player on each side of the numbers, so the rows keep their height. */
+  @media (min-aspect-ratio: 1/1) and (min-width: 900px) {
+    .bm.ckb > .ck { max-width: 1500px; grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto auto; gap: 0 14px;
+      grid-template-areas: "pl mid pr" "pl rows pr" "pl turn pr" "pl foot pr" "msg msg msg"; --ck-mark: clamp(34px, 7.2vh, 84px); }
+    .ck.full .ck-head { display: contents; }
+    .ck.full .ck-pl.you { grid-area: pl; } .ck.full .ck-pl.bot { grid-area: pr; }
+    .ck.full .ck-pl { gap: 8px; padding: 12px; }
+    .ck.full .ck-pts { font-size: clamp(72px, 19vh, 200px); }
+    .ck.full .ck-name { font-size: clamp(22px, 4vh, 40px); white-space: normal; overflow-wrap: anywhere; }
+    .ck.full .ck-mid { grid-area: mid; display: flex; justify-content: center; align-items: center; gap: 16px; margin-bottom: 8px; }
+    .ck.full .ck-arrow { font-size: 34px; }
+    .ck.full .ck-rows { grid-area: rows; } .ck.full .ck-turn { grid-area: turn; } .ck.full .ck-foot { grid-area: foot; } .ck.full .ck-msg { grid-area: msg; }
+  }
+  /* A phone in Board mode: the page's sizes (the screen scrolls). */
+  @media (max-width: 620px) {
+    .bm.ckb > .ck { --ck-row: 50px; --ck-mark: 36px; }
+    .ck.full .ck-pts { font-size: clamp(40px, 11vw, 60px); }
+    .ck.full .ck-name { font-size: 15px; } .ck.full .ck-sub { font-size: 13px; } .ck.full .ck-tag, .ck.full .ck-round { font-size: 11px; }
+    .ck.full .ck-arrow { font-size: 30px; } .ck.full .ck-pips i { width: 10px; height: 10px; }
+    .ck.full .ck-row { gap: 5px; padding: 3px 5px; }
+    .ck.full .ck-b { font-size: 24px; } .ck.full .ck-b.d, .ck.full .ck-b.t { font-size: 20px; } .ck.full .ck-b small { font-size: 11px; }
+    .ck.full .ck-dart { min-width: 56px; height: 38px; font-size: 17px; } .ck.full .ck-sum { font-size: 15px; }
+    .ck.full .ck-act { min-height: 56px; font-size: 20px; } .ck.full .ck-msg { font-size: 14px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .ck-m svg .f { animation: ck-in .22s ease-out; }
+    @keyframes ck-in { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: scale(1); } }
+    .ck-m svg .f { transform-origin: center; transform-box: fill-box; }
+  }
   @media (max-width: 800px) {
     .play-grid { grid-template-columns: 1fr; }
     .form-grid { grid-template-columns: 1fr; }
@@ -274,7 +381,7 @@
         <ul>
           <li><b>501 (or 201 to 701):</b> score down to exactly 0, finishing on a double (or any dart, straight out). Going below 0, leaving 1, or reaching 0 without a double is a bust: back to the score at the start of the visit, and the visit counts as 3 darts in your average.</li>
           <li><b>Double In (a setting):</b> nothing you throw scores until you hit a double (the bull counts as one). That double scores, and so does every dart after it. On the keypad, type what scored from the double on (0 if no double yet). The bot plays by the same rules.</li>
-          <li><b>Cricket:</b> close 20 to 15 and the bull (3 marks each); marks on a number you've closed score points while the other side hasn't closed it.</li>
+          <li><b>Cricket:</b> close 20 to 15 and the bull (3 marks each); marks on a number you've closed score points while the other side hasn't closed it. The scoreboard is the way in: tap the number for a single, <b>D</b> for a double, <b>T</b> for a triple (one tap a dart), then <b>ENTER</b>; darts you don't tap are misses. UNDO goes back a dart, and back through the turns.</li>
           <li><b>The bot</b> throws on a real board at its level's average (or one you set), standard, a steady grinder or a heavy scorer. The ladder starts at 52: win 2 of 3 to move up.</li>
           <li><b>Entering darts:</b> tap where each dart landed, the score keypad, or the cameras. After your third dart the turn passes to the bot by itself; with Press Enter, it waits for Enter (or your darts being pulled out).</li>
           <li><b>Board mode</b> is a full-screen scoreboard for the oche: your score, each dart's box (tap one to fix it), the route, the bot's last visit, big moments and the match report at the end.</li>
@@ -416,6 +523,7 @@
         <div class="card" style="margin-bottom:0;">
           <div id="practiceTimer"></div>
           <div id="scoreboard"></div>
+          <div class="ck hidden" id="ckPage" role="group" aria-label="Cricket scoreboard"></div>
           <div class="status" id="status" aria-live="polite"></div>
           <div class="canvas-wrap" id="boardWrap"><canvas id="board" width="640" height="640" aria-label="Dartboard. Tap where your dart landed."></canvas></div>
           <div class="keypad hidden" id="keypad" aria-label="Score keypad">
@@ -434,6 +542,7 @@
           <div class="entry-toggle below hidden" id="entryToggle" role="group" aria-label="How you enter your darts">
             <button type="button" class="secondary" id="entryBoard" aria-pressed="true">Board</button>
             <button type="button" class="secondary" id="entryKeypad" aria-pressed="false">Keypad</button>
+            <button type="button" class="secondary hidden" id="ckBoardToggle" aria-pressed="false" title="Show the dartboard under the Cricket scoreboard, to tap where each dart landed (those darts are on the heat map)">Dartboard: off</button>
             <button type="button" class="secondary" id="confirmToggle" aria-pressed="false" title="When on, your turn only passes to the bot when you press Enter">Press Enter: off</button>
             <button type="button" class="secondary hidden" id="cameraToggle" aria-pressed="false" title="Let the cameras by the board enter your darts (set them up on the Cameras page)">Camera: off</button>
             <label class="handful hidden" id="handfulWrap" title="Darts you throw before pulling them out: every 3 are one of your visits, as if you had pulled them out (the cameras are told)">Pull out after <select id="handfulPick" aria-label="Darts before you pull them out"><option value="3">3</option><option value="6">6</option><option value="9">9</option><option value="12">12</option></select></label>
@@ -516,8 +625,8 @@
      Cache-Control: no-cache (a real, previously-seen failure mode - see docs/bot-practice.md) is
      still forced to fetch the matching engine instead of silently pairing a new page with a stale
      one, which throws inside announce()'s catch-all and looks like "no sound at all". -->
-<script src="practice-engine.js?v=16"></script>
-<script src="board-mode.js?v=8"></script>
+<script src="practice-engine.js?v=17"></script>
+<script src="board-mode.js?v=9"></script>
 <script src="practice-timer.js?v=2"></script>
 <script src="players.js?v=1"></script>
 <script src="live-sync.js?v=1"></script>
@@ -554,7 +663,7 @@
   };
 
   let user = null;
-  let settings = Object.assign({ kind: "x01", startScore: 501, doubleOut: true, doubleIn: false, rank: "club", first: "player", entry: "board", confirm: false, camera: false, mute: false, opponent: "bot", oppName: "", oppEmail: "", seriesTarget: 1, botTarget: 53, botStyle: "standard", dartLimit: "auto" }, store.get(SETTINGS_KEY) || {});
+  let settings = Object.assign({ kind: "x01", startScore: 501, doubleOut: true, doubleIn: false, rank: "club", first: "player", entry: "board", confirm: false, camera: false, mute: false, opponent: "bot", oppName: "", oppEmail: "", seriesTarget: 1, botTarget: 53, botStyle: "standard", dartLimit: "auto", ckBoard: false }, store.get(SETTINGS_KEY) || {});
   // Who is playing the running game. Against the bot the two sides are "You" and the bot; with another
   // player they are two people sharing the phone, and the email address of the second one is kept
   // here so the result can be sent to both.
@@ -611,6 +720,9 @@
   // After your third dart the turn passes to the bot by itself. This is the pause first, long enough
   // to see the dart land and to press Undo, and longer after a bust so the message can be read.
   const PASS_DELAY = 1200, PASS_DELAY_BUST = 2400;
+  // A finished visit waits for Enter: with "Press Enter" on, and always when its last dart was tapped on
+  // the Cricket scoreboard (a scorer's tablet: ENTER ends the turn). Otherwise it passes by itself.
+  const waitEnter = () => !!settings.confirm || (!!game && E.keyedLast(game));
   // Mid-match, the next game starts on its own too - long enough to read the score and stats and
   // hear "Game shot!" first. "Next game" stays clickable to skip the wait.
   const NEXT_GAME_DELAY = 5000;
@@ -1426,7 +1538,7 @@
     if (!game || reviewing || (live && live.latest && live.latest.by !== live.by)) return;
     if (bullUpWaiting() && game.bullUp.player && !game.bullUp.bot && !botLoop) runBullUpBot();
     else if (botGoing() && !botLoop) runBot();
-    else if (game.visitDone && !game.winner && humanTurn() && !settings.confirm && !keypadActive() && !passTimer) scheduleAutoPass();
+    else if (game.visitDone && !game.winner && humanTurn() && !waitEnter() && !keypadActive() && !passTimer) scheduleAutoPass();
   }
 
   // The other devices wait for it, and do the step themselves if no change comes for a while - its
@@ -1439,7 +1551,7 @@
       if (series && !E.seriesDecided(series) && over && over.result !== "abandoned") { wait = NEXT_GAME_DELAY; act = startNextSeriesGame; }
     } else if (bullUpWaiting() && game.bullUp.player && !game.bullUp.bot) { wait = BOT_DELAY + BOT_PAUSE; act = runBullUpBot; }
     else if (botGoing()) { wait = BOT_DELAY + BOT_PAUSE; act = runBot; }
-    else if (game.visitDone && !game.winner && humanTurn() && !settings.confirm && !keypadActive()) { wait = PASS_DELAY_BUST; act = passTurn; }
+    else if (game.visitDone && !game.winner && humanTurn() && !waitEnter() && !keypadActive()) { wait = PASS_DELAY_BUST; act = passTurn; }
     if (!act) return;
     const fire = () => {
       watchTimer = null;
@@ -1835,20 +1947,13 @@
   function renderScoreboard() {
     const box = $("scoreboard"); box.textContent = "";
     if (series) box.append(matchScoreBanner());
+    // Cricket: the scoreboard (the points, both sides' marks and the buttons) in place of the two scores.
+    const ck = ckOn();
+    $("ckPage").classList.toggle("hidden", !ck);
+    if (ck) { ckShow($("ckPage"), false); return; }
     const top = el("div", "boards");
     top.append(scoreBlock("player"), scoreBlock("bot"));
     box.append(top);
-    if (game.kind === "cricket") {
-      const wrap = el("div", "scroll-x"), table = el("table", "cricket"), body = el("tbody");
-      const symbol = (n) => (n >= 3 ? "⊗" : n === 2 ? "×" : n === 1 ? "/" : "");
-      for (const n of E.CRICKET_NUMBERS) {
-        const tr = el("tr", game.marks.player[n] >= 3 && game.marks.bot[n] >= 3 ? "closed" : "");
-        const a = el("td", "mark you", symbol(game.marks.player[n])), c = el("td", "num", n === 25 ? "Bull" : String(n)), b = el("td", "mark bot", symbol(game.marks.bot[n]));
-        a.setAttribute("aria-label", game.marks.player[n] + " marks for " + nameOf("player")); b.setAttribute("aria-label", game.marks.bot[n] + " marks for " + nameOf("bot"));
-        tr.append(a, c, b); body.append(tr);
-      }
-      table.append(body); wrap.append(table); box.append(wrap);
-    }
   }
 
   function renderLog() {
@@ -1871,6 +1976,7 @@
   // last message - or, near a finish on your turn, the checkout box with that note in its header.
   function renderStatus() {
     const box = $("status"); box.textContent = "";
+    box.classList.toggle("hidden", ckOn()); // the Cricket scoreboard says whose turn it is, and has the message line
     box.classList.toggle("no-checkout", !!game && game.kind !== "x01");
     box.classList.remove("has-checkout");
     if (reviewing) return;
@@ -1931,7 +2037,8 @@
     $("missBtn").disabled = !canThrow;
     const pending = humanTurn() && game.visitDone && !reviewing;
     const botWon = botWonWaiting();
-    $("nextBtn").classList.toggle("hidden", botWon ? false : !pending || keypadActive());
+    const ck = ckOn(); // the Cricket scoreboard has its own MISS, UNDO and ENTER
+    $("nextBtn").classList.toggle("hidden", ck || (botWon ? false : !pending || keypadActive()));
     $("nextBtn").textContent = editing ? "Save change" : game.winner ? "Finish game" : settings.confirm && !keypadActive() ? "Enter" : solo() ? "Next visit" : "Bot's turn";
     const me = botWon ? "player" : game.turn, them = otherSide(me);
     $("editBtn").classList.toggle("hidden", !showEdit(me));
@@ -1939,9 +2046,9 @@
     $("editOtherBtn").classList.toggle("hidden", !(versus() && showEdit(them)));
     $("editOtherBtn").textContent = "Edit " + nameOf(them) + "'s last visit";
     $("cancelEditBtn").classList.toggle("hidden", !editing);
-    $("undoBtn").classList.toggle("hidden", reviewing || keypadActive());
+    $("undoBtn").classList.toggle("hidden", reviewing || keypadActive() || ck);
     $("undoBtn").textContent = keypadActive() ? "Undo score" : "Undo dart";
-    $("missBtn").classList.toggle("hidden", reviewing || keypadActive());
+    $("missBtn").classList.toggle("hidden", reviewing || keypadActive() || ck);
     $("quitBtn").classList.toggle("hidden", reviewing);
   }
 
@@ -2151,13 +2258,21 @@
 
   function renderEntry() {
     const keypad = keypadActive();
-    $("boardWrap").classList.toggle("hidden", keypad);
+    // Cricket: the scoreboard is the way in; the dartboard under it is a choice (Dartboard: on), and it
+    // comes back at the end when there are darts to show on it.
+    const ck = ckOn(), ckChoice = game.kind === "cricket" && !reviewing && !bullUpWaiting();
+    const ckBoardShown = !ck || (reviewing ? game.darts.player.concat(game.darts.bot).some(hasPosition) : !!settings.ckBoard);
+    $("boardWrap").classList.toggle("hidden", keypad || !ckBoardShown);
+    $("ckBoardToggle").classList.toggle("hidden", !ckChoice);
+    $("ckBoardToggle").setAttribute("aria-pressed", String(!!settings.ckBoard));
+    $("ckBoardToggle").textContent = "Dartboard: " + (settings.ckBoard ? "on" : "off");
     $("keypad").classList.toggle("hidden", !keypad);
     // The compact layout follows how you chose to play, not whose turn it is: switching it every turn resized the scores
     // and the status box, and the whole screen moved.
     $("gameCard").classList.toggle("compact", game.kind === "x01" && settings.entry === "keypad" && !reviewing);
     const canSwitch = game.kind === "x01" && !reviewing && humanTurn() && !game.visitDone && !game.visitDarts.length && !game.winner && !botBusy;
-    const showConfirm = !keypad && !reviewing && humanTurn() && !botBusy;
+    // (Press Enter is for darts that land on the dartboard or come from the cameras: the scoreboard's taps always wait for ENTER.)
+    const showConfirm = !keypad && !reviewing && humanTurn() && !botBusy && !(ck && !settings.ckBoard && !settings.camera);
     $("confirmToggle").classList.toggle("hidden", !showConfirm);
     $("confirmToggle").setAttribute("aria-pressed", String(!!settings.confirm));
     $("confirmToggle").textContent = "Press Enter: " + (settings.confirm ? "on" : "off");
@@ -2167,7 +2282,7 @@
     $("cameraToggle").textContent = "Camera: " + (settings.camera ? "on" : "off");
     $("handfulWrap").classList.toggle("hidden", !showCamera || !settings.camera || versus());
     $("handfulPick").value = String(camHold.handful || 3);
-    $("entryToggle").classList.toggle("hidden", !canSwitch && !showConfirm && !showCamera);
+    $("entryToggle").classList.toggle("hidden", !canSwitch && !showConfirm && !showCamera && !ckChoice);
     renderCamera();
     $("entryBoard").classList.toggle("hidden", !canSwitch);
     $("entryKeypad").classList.toggle("hidden", !canSwitch);
@@ -2182,7 +2297,7 @@
     $("handover").value = on ? "enter" : "auto";
     if (game) {
       if (on) cancelAutoPass();
-      else if (game.visitDone && !game.winner && humanTurn() && !keypadActive()) scheduleAutoPass();
+      else if (game.visitDone && !game.winner && humanTurn() && !keypadActive() && !waitEnter()) scheduleAutoPass();
       if (!reviewing) persistGame();
       render();
     }
@@ -2212,7 +2327,7 @@
     lastMessage = visitText(result);
     applyCamera(E.tappedIn(game, camHold, missPosition));
     persistGame();
-    if (game.visitDone && !game.winner && !settings.confirm) scheduleAutoPass();
+    if (game.visitDone && !game.winner && !waitEnter()) scheduleAutoPass();
     render();
   }
 
@@ -2404,7 +2519,7 @@
     if (game.visitDone && !game.winner && humanTurn()) {
       // The darts are out: with Press Enter, that is Enter; with two players, the next player is up.
       if (ev.k === "o" && (settings.confirm || versus() || solo())) passTurn();
-      else if (!settings.confirm && !passTimer) scheduleAutoPass();
+      else if (!waitEnter() && !passTimer) scheduleAutoPass();
     }
     render();
   }
@@ -2611,8 +2726,9 @@
   function pad(n) { return String(n).padStart(2, "0"); }
   function localStamp(ms) { const d = new Date(ms); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()); }
 
-  // A dart entered as a total has no landing point, so it is saved as { s: "?" } and only counts.
-  const dartRecord = (d) => (hasPosition(d) ? { x: d.x, y: d.y, s: d.s } : { s: "?" });
+  // A dart entered as a total has no landing point, so it is saved as { s: "?" } and only counts. One
+  // tapped on the Cricket scoreboard has none either, but what it was is known: { s: "T20" }.
+  const dartRecord = (d) => (hasPosition(d) ? { x: d.x, y: d.y, s: d.s } : { s: typeof d.s === "string" && /^([SDT]([1-9]|1\d|20)|SB|DB|MISS)$/.test(d.s) ? d.s : "?" });
 
   function buildRecord(result) {
     const s = E.summarize(game);
@@ -2926,7 +3042,7 @@
     if (r.error) { lastMessage = r.error; render(); return; }
     lastMessage = "Dart " + (index + 1) + " fixed: " + describe(label) + (r.dropped ? ". The darts after it don't count." : ".");
     persistGame();
-    if (game.visitDone && !game.winner && !settings.confirm) scheduleAutoPass();
+    if (game.visitDone && !game.winner && !waitEnter()) scheduleAutoPass();
     render();
   }
   // Undo in Board mode: a dart of this visit, or back across visits (the bot's visit comes off and
@@ -3023,6 +3139,139 @@
   }) : null;
   if (botBoard) botBoard.el.classList.add("taps");
 
+  // --- the Cricket scoreboard ---------------------------------------------------------------------------------------
+  // Laid out like a scorer's tablet (Dec 19, 2026: against another player it was hard to enter the darts
+  // and to see who had closed what): the numbers down the middle, each flanked by D and T, a player's
+  // marks on each side, the points on top. One tap a dart (the number a single, D a double, T a triple),
+  // up to three, then ENTER; darts not tapped are misses. UNDO takes back a dart, and goes back through
+  // the turns. The same board is the game screen's and Board mode's (full). A dart tapped here has no
+  // landing point (practice-engine.js labelPoint): it scores and is replayed like any other, but is not
+  // on the heat map. Darts from the cameras, or tapped on the dartboard (Dartboard: on), show on it too.
+  const ckOn = () => !!game && game.kind === "cricket" && !bullUpWaiting();
+  const ckCanTap = () => ckOn() && !reviewing && humanTurn() && !game.visitDone && !game.winner && !botBusy;
+  const ckName = (label) => (label === "MISS" ? "Miss" : label === "DB" ? "D Bull" : label === "SB" ? "Bull" : label[0] === "S" ? label.slice(1) : label);
+  // n marks: / then X then the circle. The last `fresh` were made this visit (white), the last `latest` by its last dart.
+  function ckMark(n, fresh, latest) {
+    if (!n) return "";
+    const c = (i) => (i > n - latest ? ' class="f nw"' : i > n - fresh ? ' class="f"' : "");
+    return '<svg viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round">'
+      + `<path d="M11 29L29 11"${c(1)}/>` + (n >= 2 ? `<path d="M11 11L29 29"${c(2)}/>` : "") + (n >= 3 ? `<circle cx="20" cy="20" r="16"${c(3)}/>` : "") + "</svg>";
+  }
+  function ckHtml(full) {
+    const rows = E.cricketBoard(game), s = E.summarize(game);
+    const botWon = botWonWaiting();
+    const on = reviewing || botWon ? null : game.turn; // whose marks the taps are
+    const canTap = ckCanTap(), thrown = game.visitDarts.length;
+    const eff = thrown ? E.cricketDartEffects(game) : [];
+    const fresh = {}, latest = {};
+    eff.forEach((e, i) => { if (e.marks) { fresh[e.number] = (fresh[e.number] || 0) + e.marks; if (i === eff.length - 1) latest[e.number] = e.marks; } });
+    const panel = (who) => {
+      const cls = who === "player" ? "you" : "bot", won = game.winner === who;
+      const tag = won ? "Winner" : on !== who ? "" : who === "bot" && !versus() ? "Throwing" : game.visitDone ? "Press Enter" : "To throw";
+      const plus = on === who && game.visitPoints ? `<span class="ck-plus">+${game.visitPoints}</span>` : "";
+      const legs = series ? ` · <b>${series.wins[who]}</b> ${series.wins[who] === 1 ? "leg" : "legs"}` : "";
+      const name = who === "bot" && versus() && !reviewing
+        ? `<button type="button" class="ck-name btn" data-ck-act="rename" aria-label="Change the other player's name, ${esc(nameOf(who))}">${esc(nameOf(who))}</button>`
+        : `<div class="ck-name">${esc(nameOf(who))}</div>`;
+      return `<div class="ck-pl ${cls}${on === who || won ? " on" : ""}${won ? " won" : ""}">${name}<div class="ck-pts">${game.points[who]}${plus}</div>`
+        + `<div class="ck-sub">MPR <b>${s[who].darts ? fmt1(s[who].avg) : "–"}</b>${legs}</div><div class="ck-tag">${tag}</div></div>`;
+    };
+    const pips = on ? `<span class="ck-pips" role="img" aria-label="${thrown} of 3 darts thrown">${[0, 1, 2].map((i) => `<i${i < thrown ? ' class="on"' : ""}></i>`).join("")}</span>` : "";
+    const head = `<div class="ck-head">${panel("player")}<div class="ck-mid"><span class="ck-round">Round ${game.round}</span><span class="ck-arrow" aria-hidden="true">${on === "player" ? "◀" : on === "bot" ? "▶" : "•"}</span>${pips}</div>${panel("bot")}</div>`;
+    const body = rows.map((r) => {
+      const bull = r.n === 25, word = bull ? "the bull" : r.n, dis = !canTap || r.dead ? " disabled" : "";
+      const cell = (who, cls) => {
+        const k = r[who], mine = on === who;
+        return `<div class="ck-m ${cls}${k >= 3 ? " shut" : ""}" role="img" aria-label="${esc(nameOf(who))}: ${k >= 3 ? "closed" : k + (k === 1 ? " mark" : " marks")} on ${word}">${ckMark(k, mine ? fresh[r.n] || 0 : 0, mine ? latest[r.n] || 0 : 0)}</div>`;
+      };
+      // Yours to score on: you've closed it and the other side hasn't.
+      const pts = canTap && r.scorer === game.turn ? `<small>+${r.n}</small>` : "";
+      return `<div class="ck-row${r.dead ? " dead" : ""}" data-n="${r.n}">${cell("player", "you")}`
+        + `<button type="button" class="ck-b d" data-ck="${bull ? "DB" : "D" + r.n}" aria-label="${bull ? "Bullseye: 2 marks" : "Double " + r.n}"${dis}>D</button>`
+        + `<button type="button" class="ck-b n" data-ck="${bull ? "SB" : "S" + r.n}" aria-label="${bull ? "Outer bull: 1 mark" : "Single " + r.n}"${dis}>${bull ? "Bull" : r.n}${pts}</button>`
+        + (bull ? "<span></span>" : `<button type="button" class="ck-b t" data-ck="T${r.n}" aria-label="Triple ${r.n}"${dis}>T</button>`)
+        + `${cell("bot", "bot")}</div>`;
+    }).join("");
+    if (reviewing) return head + `<div class="ck-rows">${body}</div>`;
+    // This turn's darts (in Board mode a tap on one fixes it) and what they made; before its first dart,
+    // the last turn's, so walking back from the board you see what the other side did.
+    const last = game.visits[game.visits.length - 1];
+    const showLast = !thrown && !game.visitDone && !!last;
+    const view = showLast ? E.visitView(game, last) : E.visitView(game), fixNow = full && !showLast && canFixNow();
+    let chips = "";
+    for (let i = 0; i < 3; i += 1) {
+      const d = view.darts[i];
+      if (!d) chips += showLast ? "" : `<span class="ck-dart empty" aria-hidden="true">${i + 1}</span>`;
+      else if (fixNow) chips += `<button type="button" class="ck-dart ${esc(d.kind)}" data-ck-dart="${i}" aria-label="Dart ${i + 1}: ${esc(d.read)}. Tap to fix.">${esc(ckName(d.label))}</button>`;
+      else chips += `<span class="ck-dart ${esc(d.kind)}${showLast ? " was" : ""}">${esc(ckName(d.label))}</span>`;
+    }
+    const made = (m, p) => `<b>${m}</b> <span class="m">${m === 1 ? "mark" : "marks"}</span>` + (p ? ` <b class="up">+${p}</b>` : "");
+    const sum = showLast ? `<span class="m">${esc(versus() ? firstWord(nameOf(last.who)) : nameOf(last.who))}:</span> ` + made(last.marks || 0, last.points || 0)
+      : thrown ? made(game.visitMarks || 0, game.visitPoints || 0) : "";
+    const enterText = botWon || game.winner ? "FINISH GAME" : editing ? "SAVE CHANGE" : "ENTER";
+    const enterOn = botWon || (humanTurn() && !botBusy);
+    const foot = `<div class="ck-turn">${chips}<span class="ck-sum" aria-live="polite">${sum}</span></div><div class="ck-foot">`
+      + `<button type="button" class="ck-act miss" data-ck-act="miss"${canTap ? "" : " disabled"}>MISS</button>`
+      + `<button type="button" class="ck-act undo" data-ck-act="undo"${canStepBack() ? "" : " disabled"}>UNDO</button>`
+      + `<button type="button" class="ck-act enter" data-ck-act="enter"${enterOn ? "" : " disabled"}>${enterText}</button></div>`;
+    let msg = lastMessage, msgCls = "";
+    if (editing) {
+      const was = editing.original;
+      msg = "Editing " + (versus() ? nameOf(editing.who) + "'s" : "your") + " turn in round " + was.round + " (it was " + was.marks + (was.marks === 1 ? " mark" : " marks") + (was.points ? ", +" + was.points : "") + "). Enter it again.";
+      msgCls = " edit";
+    } else if (full && camText && camText !== "setup") { msg = camText; if (camWarn) msgCls = " warn"; }
+    else if (botWon) msg = "The bot closed out. If a dart of yours was wrong, UNDO; otherwise finish the game.";
+    else if (!msg && canTap && !thrown) msg = "Tap each dart (D double, T triple), then ENTER.";
+    return head + `<div class="ck-rows">${body}</div>` + foot + `<div class="ck-msg${msgCls}" aria-live="polite">${esc(msg)}</div>`;
+  }
+  // Drawn again only when something changed (Board mode asks twice a second), so a tap is never lost
+  // to a button replaced under the finger.
+  function ckShow(host, full) {
+    const html = ckHtml(full);
+    const cls = "ck" + (full ? " full" : "") + (reviewing || botWonWaiting() ? "" : " t-" + game.turn);
+    if (host.className !== cls) host.className = cls;
+    if (host.__ck !== html) { host.__ck = html; host.innerHTML = html; }
+  }
+  function ckThrow(label) {
+    if (!ckCanTap()) return;
+    playerThrow(E.labelPoint(label));
+  }
+  // ENTER: the turn is over. The darts not tapped are misses (kept apart, so UNDO takes them off together).
+  function ckEnter() {
+    if (!ckOn() || reviewing) return;
+    if (botWonWaiting()) { finishGame("lost"); return; }
+    if (!humanTurn() || botBusy) return;
+    if (!game.visitDone) {
+      for (let guard = 0; guard < 3 && !game.visitDone && !game.winner; guard += 1) {
+        E.throwDart(game, E.labelPoint("MISS", true));
+        applyCamera(E.tappedIn(game, camHold, missPosition));
+      }
+      persistGame();
+    }
+    passTurn();
+  }
+  function ckClick(e) {
+    const b = e.target.closest("[data-ck],[data-ck-act],[data-ck-dart]");
+    if (!b || b.disabled) return;
+    if (b.dataset.ck) { ckThrow(b.dataset.ck); return; }
+    if (b.dataset.ckDart != null) { if (botBoard && botBoard.openFix) botBoard.openFix(Number(b.dataset.ckDart)); return; }
+    const act = b.dataset.ckAct;
+    if (act === "miss") ckThrow("MISS");
+    else if (act === "undo") botUndo();
+    else if (act === "enter") ckEnter();
+    else if (act === "rename") renameOpponent();
+  }
+  $("ckPage").addEventListener("click", ckClick);
+  // Board mode's copy: under its top bar, in place of the target, the board, the dart boxes and the strip.
+  const ckFull = botBoard ? document.createElement("div") : null;
+  if (ckFull) {
+    ckFull.className = "ck full";
+    ckFull.setAttribute("role", "group");
+    ckFull.setAttribute("aria-label", "Cricket scoreboard");
+    botBoard.el.appendChild(ckFull);
+    ckFull.addEventListener("click", ckClick);
+  }
+
   // A big moment, on every device showing Board mode (each device calls out each finished visit).
   function showMoment(visit) {
     if (!botBoard || !botBoardWanted() || !game) return;
@@ -3038,14 +3287,19 @@
     const on = botBoardWanted() && !!user && !$("app").classList.contains("hidden");
     botBoard.show(on);
     if (!on) { keepAwake(false); return; }
+    // Cricket: the scoreboard takes the screen while the leg is played (the report at the end, and a
+    // bull-up's dart at the board, are Board mode's own).
+    const ckFullOn = ckOn() && !reviewing;
+    botBoard.el.classList.toggle("ckb", ckFullOn);
+    if (ckFullOn) ckShow(ckFull, true);
     if (!game) {
-      botBoard.el.classList.remove("ck");
+      botBoard.el.classList.remove("ck-strip");
       botBoard.update({ view: null, voiceOn: !settings.mute, camOn: !!settings.camera, idleTitle: "A game against the bot", lastRound: "" });
       keepAwake(false);
       return;
     }
     const x01 = game.kind === "x01";
-    botBoard.el.classList.toggle("ck", !x01); // cricket: the marks board in the strip (board-mode.css)
+    botBoard.el.classList.toggle("ck-strip", !x01); // cricket, before the leg (a bull-up): the marks board in the strip (board-mode.css)
     const thrower = botWonWaiting() ? "bot" : game.turn;
     const other = thrower === "player" ? "bot" : "player";
     const s = E.summarize(game);
@@ -3198,6 +3452,7 @@
     event.preventDefault();
   });
   $("confirmToggle").addEventListener("click", () => setConfirm(!settings.confirm));
+  $("ckBoardToggle").addEventListener("click", () => { settings.ckBoard = !settings.ckBoard; store.set(SETTINGS_KEY, settings); if (game) render(); });
   $("cameraToggle").addEventListener("click", () => setCamera(!settings.camera));
   $("soundBtn").addEventListener("click", () => setMute(!settings.mute));
   // Every tap and key press, at its end (touchend / click / pointerup: where Safari lets a page start
