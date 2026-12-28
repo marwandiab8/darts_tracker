@@ -1,5 +1,15 @@
 # Where we left off (darts tracker)
 
+## Fixing an earlier number from the strip (2026-12-27)
+
+With a handful of 12, four numbers go by before Marwan is back at the screen, and a dart entered wrong at the
+first of them could only be reached by undoing everything after it. In the tracker's Board mode a number in
+the strip under the board now opens its darts, each with Triple / Double / Single / Miss, and one tap fixes
+a dart without touching the numbers thrown at since (`docs/tracker.md`, "Fixing an earlier number"). Checked
+in headless Chrome only (`tests/e2e/tracker-board.e2e.cjs`, and by eye at iPad and phone sizes). To check on
+the real iPad: whether the strip's cells (about 34 px wide upright) are easy enough to hit from where he
+stands, and whether Doubles and Training should get the same.
+
 ## Cricket's scoreboard (2026-12-19)
 
 After a Cricket game against Shawn ("not very easy to enter the score and to see what we closed"), Cricket

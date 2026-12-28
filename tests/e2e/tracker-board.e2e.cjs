@@ -121,6 +121,54 @@ const { check, failed } = H.checker();
     check(st.entry["19"].join("") === "TS-", "Treble, Miss, Single go in at 19: " + st.entry["19"].join(""));
     b = await bm(ipad);
     check(b.slots.join(" / ") === "T19|Triple: 3 marks / Miss|Entered by hand / S19|Single: 1 mark", "their boxes: " + b.slots.join(" / "));
+
+    // ---- a number in the strip: a dart fixed after later numbers were thrown at ---------------
+    // 20 (T20, a miss in the 1, S20) and 19 are done and 18 is up: 20's second dart is put right
+    // without Undo taking 19's darts back first.
+    check(/tap a number to fix its darts/.test(await ipad.$eval("#boardMode [data-ref=capLeft]", (e) => e.textContent)), "the strip's caption says its numbers can be tapped");
+    const cellTags = await ipad.$$eval("#boardMode .bm-cell", (els) => els.slice(0, 3).map((e) => e.tagName + ":" + (e.dataset.cell || "")));
+    check(cellTags.join(" ") === "BUTTON:20 BUTTON:19 DIV:", "20 and 19 have darts and are buttons, 18 (to come) is not: " + cellTags.join(" "));
+    const sheet = () => ipad.evaluate(() => {
+      const bmEl = document.getElementById("boardMode");
+      return {
+        open: !bmEl.querySelector("[data-ref=sheet]").hidden,
+        title: bmEl.querySelector("[data-ref=sheetTitle]").textContent,
+        cancel: bmEl.querySelector("[data-act=cancel]").textContent,
+        rows: [...bmEl.querySelectorAll(".bm-crow")].map((r) => [...r.querySelectorAll(".bm-crow-h > *")].map((x) => x.textContent).join("|")
+          + " [" + [...r.querySelectorAll("[data-cfix]")].map((o) => o.textContent + (o.getAttribute("aria-pressed") === "true" ? "*" : "")).join(" ") + "]"),
+      };
+    });
+    await ipad.click("#boardMode .bm-cell[data-cell='20']");
+    await ipad.waitForSelector("#boardMode [data-ref=sheet]:not([hidden])", { timeout: 5000 });
+    let sh = await sheet();
+    check(sh.title === "Number 20" && sh.cancel === "Done" && sh.rows.length === 3, "tapping 20 in the strip opens its three darts: " + sh.title + ", " + sh.rows.length + " rows, " + sh.cancel);
+    check(sh.rows[0] === "Dart 1|T20|Triple: 3 marks [Triple* Double Single Miss]" && sh.rows[1] === "Dart 2|S1|Next door, in the 1 [Triple Double Single Miss*]", "each dart with what it is now: " + sh.rows.join(" ; "));
+    const undoBefore = (await bm(ipad)).undo;
+    await ipad.click("#boardMode [data-ci='0'][data-cfix='T']"); // what it already is: nothing to change
+    await H.sleep(400);
+    check((await bm(ipad)).undo === undoBefore, "tapping what a dart already is changes nothing: " + (await bm(ipad)).undo);
+    await ipad.click("#boardMode [data-ci='1'][data-cfix='D']");
+    st = await until(async () => { const v = await live(); return v && v.entry["20"].join("") === "TDS" ? v : null; }) || await live();
+    check(st.entry["20"].join("") === "TDS" && st.entry["19"].join("") === "TS-" && st.thrown["19"] === 3, "20's second dart is now a double, 19 untouched: 20 " + st.entry["20"].join("") + ", 19 " + st.entry["19"].join(""));
+    sh = await until(async () => { const x = await sheet(); return /Double\*/.test(x.rows[1] || "") ? x : null; }) || await sheet();
+    check(sh.open && sh.rows[1] === "Dart 2|D20|Double: 2 marks · fixed [Triple Double* Single Miss]", "the sheet stays open and follows the fix: " + sh.rows[1]);
+    b = await bm(ipad);
+    check(b.target === "18" && /^current:18/.test(b.cells[2]) && b.cells[0] === "h3:20TDS", "18 is still the number up; 20's cell has three hits: " + b.target + " " + b.cells[2] + " " + b.cells[0]);
+    check(await until(async () => (await computer.$eval("#sessionTotal", (e) => e.textContent)) === "10"), "the computer's total follows: 10");
+    await computer.click("#undoTapBtn");
+    sh = await until(async () => { const x = await sheet(); return /Miss\*/.test(x.rows[1] || "") ? x : null; }) || await sheet();
+    check(sh.open && sh.rows[1] === "Dart 2|S1|Next door, in the 1 [Triple Double Single Miss*]", "Undo on the computer takes only the fix back, and the open sheet follows: " + sh.rows[1]);
+    st = await live();
+    check(st.entry["20"].join("") === "TS-" && st.thrown["19"] === 3, "20 is TS- again, 19 still has its darts: " + st.entry["20"].join(""));
+    // The numbers either side are a tap away (the cells are narrow on a phone).
+    const steps = () => ipad.$$eval("#boardMode [data-cellgo]", (els) => els.map((e) => e.dataset.dir + ":" + e.textContent));
+    check((await steps()).join(" ") === "next:19 ›", "from 20, the only way is on to 19: " + (await steps()).join(" "));
+    await ipad.click("#boardMode [data-cellgo='19']");
+    sh = await sheet();
+    check(sh.title === "Number 19" && sh.rows[1] === "Dart 2|Miss|Entered by hand [Triple Double Single Miss*]" && (await steps()).join(" ") === "prev:‹ 20", "19's darts, and back to 20 from there (18 has none yet): " + sh.title + " ; " + sh.rows[1] + " ; " + (await steps()).join(" "));
+    await ipad.click("#boardMode [data-act=cancel]");
+    sh = await sheet();
+    check(!sh.open && sh.cancel === "Keep it as it is", "Done closes the sheet: " + sh.open + " " + sh.cancel);
     // The rest typed in on the computer, down to the bull.
     for (let n = 18; n >= 1; n -= 1) await computer.fill(`#entryBody tr[data-target="${n}"] input`, "S");
     await until(async () => (await bm(ipad)).target === "BULL", 8000);

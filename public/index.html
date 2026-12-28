@@ -2192,12 +2192,46 @@ function applyBoardHit(hit){
     return `Entered as ${d.read === "Miss" ? "a miss" : d.read}, thrown at ${at}. What was it?`;
   }
 
+  // A number tapped in Board mode's strip: its darts, each with what it could have been, so a dart
+  // entered or read wrong can be put right after later numbers were thrown at (with a handful of 12,
+  // four numbers go by before you are back at the screen, and Undo would take them all back first).
+  function trackerCellSheet(t) {
+    const darts = E.dartsView(game(), t, scoreMode);
+    if (!darts.length) return null;
+    const rings = t === "BULL" ? [["D", "Bullseye"], ["S", "Outer bull"]] : [["T", "Triple"], ["D", "Double"], ["S", "Single"]];
+    const isNow = (d, id) => d.ring === id || (t === "BULL" && id === "S" && d.ring === "B");
+    // The numbers either side that have darts, in the order they are thrown at.
+    const g = game();
+    const thrownAt = E.TARGETS.filter((x) => E.dartsAt(g, x) > 0), at = thrownAt.indexOf(t);
+    const before = thrownAt[at - 1], after = thrownAt[at + 1];
+    return {
+      prev: before ? { key: before, text: `‹ ${tName(before)}` } : null,
+      next: after ? { key: after, text: `${tName(after)} ›` } : null,
+      title: t === "BULL" ? "The bull" : `Number ${t}`,
+      sub: `Tap what each dart was. ${tName(t)} is scored again from its darts; nothing after it changes.`,
+      rows: darts.map((d) => ({
+        index: d.index, s: d.s, name: `Dart ${d.index + 1}`, read: d.read, note: d.sub + (d.fixed ? " · fixed" : ""), kind: d.kind,
+        opts: rings.map(([id, text]) => ({ id, text, hit: true, cur: isNow(d, id) })).concat([{ id: "-", text: "Miss", cur: d.ring === "-" }]),
+      })),
+    };
+  }
+  function boardCellFix(t, index, seq, id) {
+    const d = E.dartsView(game(), t, scoreMode)[index];
+    if (!d || String(d.s) !== String(seq)) return;
+    fixTrackerDart(d, index, { ring: id });
+  }
+
   // A dart fixed in Board mode: its number is scored again (tracker-engine.js fixDart). A camera dart
   // fixed is a note for the cameras to learn from (board-learn.js), like Undo and a tap.
   function boardFix(index, seq, value) {
     const v = E.boardView(game(), scoreMode, handful());
     const d = v.darts[index];
     if (!d || d.s !== seq || !value) return;
+    fixTrackerDart(d, index, value);
+  }
+  // d: the dart as Board mode shows it (tracker-engine.js dartsView), of the number in the boxes or
+  // of one opened from the strip.
+  function fixTrackerDart(d, index, value) {
     const t = d.target;
     let fix;
     if (value.remove) fix = { remove: true };
@@ -2291,6 +2325,7 @@ function applyBoardHit(hit){
     fixOptions: trackerFixOptions,
     fixSub: trackerFixSub,
     fixValue: (id) => (id === "remove" ? { remove: true } : { ring: id }),
+    cellSheet: trackerCellSheet,
   }, {
     exit: () => setBoard(false),
     start: () => {},
@@ -2305,6 +2340,7 @@ function applyBoardHit(hit){
     manual: boardButton,
     undo: () => document.getElementById("undoTapBtn").click(),
     fix: boardFix,
+    cellFix: boardCellFix,
     save: () => document.getElementById("saveBtn").click(),
     boardTap: (x, y) => {
       const h = BoardVision.classify(x, y, BoardVision.APP);
@@ -2322,6 +2358,8 @@ function applyBoardHit(hit){
     const v = E.boardView(g, scoreMode, handful());
     const hist = historyFor();
     const p = E.progress(g);
+    // The strip's caption says its numbers can be tapped, once there is one to fix.
+    if (p.darts) v.capHtml = `<strong>${p.done} of ${E.TARGETS.length}</strong> done · tap a number to fix its darts`;
     const now = Date.now();
     const paused = !!sessionTimer && !v.finished && T.isPaused(sessionTimer, now);
     const saveEl = document.getElementById("saveNote"), boardEl = document.getElementById("boardNote"), camEl = document.getElementById("camNote");

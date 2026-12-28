@@ -491,6 +491,12 @@
     return { t: aim, pullOut: false };
   }
 
+  // One number's darts as Board mode shows them (its boxes, and the sheet a number in the strip
+  // opens): each with what it counted as. `s` tells a dart from what it was before a change.
+  function dartsView(s, t, mode) {
+    return dartsOf(s, t).map((d, i) => Object.assign({ index: i, s: d.q || `${t}.${i}.${d.r}.${d.l}.${d.src}`, x: d.x, y: d.y, ring: d.r, label: d.l, src: d.src, fixed: !!d.f, target: t }, dartWords(t, d, mode)));
+  }
+
   // Everything Board mode draws (see board-mode.js): the number, this visit's darts, the 21 numbers.
   // handful: the darts before you pull them out (3, or up to 12: see shownNumber).
   function boardView(s, mode, handful) {
@@ -498,7 +504,7 @@
     const aim = aimOf(s);
     const shown = shownNumber(s, handful);
     const list = dartsOf(s, shown.t);
-    const darts = list.map((d, i) => Object.assign({ index: i, s: d.q || `${shown.t}.${i}.${d.r}.${d.l}.${d.src}`, x: d.x, y: d.y, ring: d.r, label: d.l, src: d.src, fixed: !!d.f, target: shown.t }, dartWords(shown.t, d, mode)));
+    const darts = dartsView(s, shown.t, mode);
     const v = s.camVisit;
     const waitN = v && v.aim === shown.t ? Math.max(0, Math.min(3 - list.length, v.unread - (v.tapped || 0))) : 0;
     const waiting = Array.from({ length: waitN }, () => ({ read: "Not read", sub: "Tap the board where it landed" }));
@@ -508,10 +514,13 @@
       const sub = n ? dartsOf(s, t).map((d) => (d.r === "-" ? "–" : t === "BULL" ? (d.r === "D" ? "B" : "S") : d.r)).join("") : "";
       const num = t === "BULL" ? "B" : t;
       const title = `${shortName(t)}: ${n ? `${hits} hit${hits === 1 ? "" : "s"} in ${n} dart${n === 1 ? "" : "s"}` : "to come"}`;
-      if (t === aim) return { key: t, num, state: "current", sub, title };
-      if (n >= 3) return { key: t, num, state: "h" + Math.min(3, hits), sub, title };
-      if (n > 0) return { key: t, num, state: "open", sub, title };
-      return { key: t, num, state: "todo", sub: "", title };
+      // A number with darts can be opened from the strip to fix them (edit), however many numbers
+      // have been thrown at since: Undo would have to take all of those back first.
+      const edit = n > 0;
+      if (t === aim) return { key: t, num, state: "current", sub, title, edit };
+      if (n >= 3) return { key: t, num, state: "h" + Math.min(3, hits), sub, title, edit };
+      if (n > 0) return { key: t, num, state: "open", sub, title, edit };
+      return { key: t, num, state: "todo", sub: "", title, edit };
     });
     const p = progress(s);
     return {
@@ -703,7 +712,7 @@
     cleanPositions, cleanThrown, cleanVisit, normalize, blank, dartsAt, aimOf, progress,
     addDart, typeRow, undo, visitOpen, visitLive, cameraDart, cameraUnreadable, cameraTakeout, closeVisit,
     ensureSid, clear, load, dateOf, countsInStats,
-    labelOf, dartsOf, cleanDarts, buttonDart, fixDart, dartWords, boardView, pace, recap, voiceLine, throwsFor,
+    labelOf, dartsOf, cleanDarts, buttonDart, fixDart, dartWords, dartsView, boardView, pace, recap, voiceLine, throwsFor,
     countingSessions, neighbours,
   };
 });

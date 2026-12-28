@@ -154,6 +154,10 @@ body.bm-open { overflow: hidden; }
 .bm-cells { display: grid; grid-template-columns: repeat(var(--bm-cols, 21), minmax(0, 1fr)); gap: 4px; }
 .bm-cell { height: 50px; border-radius: 9px; display: grid; place-items: center; align-content: center; gap: 1px; background: rgba(255, 255, 255, .04); border: 1px solid transparent; color: var(--bm-num); font-weight: 800; font-size: 15px; font-variant-numeric: tabular-nums; }
 .bm-cell small { font-size: 11px; font-weight: 700; }
+/* A cell that opens its darts (a button): it looks like the others, with the font and padding a button would change put back. */
+.bm button.bm-cell { font-family: inherit; padding: 0; margin: 0; width: 100%; min-width: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.bm button.bm-cell:active { filter: brightness(1.35); }
+.bm button.bm-cell:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
 .bm-cell.done { background: var(--bm-hit-soft); color: var(--bm-hit-ink); }
 .bm-cell.late { border-color: rgba(245, 158, 11, .45); }
 .bm-cell.open { border-color: rgba(248, 113, 113, .45); color: var(--bm-miss-ink); }
@@ -251,6 +255,19 @@ body.bm-open { overflow: hidden; }
 .bm-nums { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
 .bm .bm-num { min-height: 56px; border-radius: 12px; border: 1px solid var(--bm-line); background: rgba(255, 255, 255, .03); font-size: 20px; font-weight: 800; }
 .bm .bm-cancel { min-height: 52px; border-radius: 14px; color: var(--muted); font-weight: 800; }
+/* A number's darts, opened from the strip: a row a dart, what it was and what it could have been. */
+.bm-cnav { display: flex; justify-content: space-between; gap: 10px; }
+.bm .bm-cgo { min-height: 48px; min-width: 96px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--bm-line); background: rgba(255, 255, 255, .03); font-size: 17px; font-weight: 800; color: var(--muted); touch-action: manipulation; }
+.bm-crow { display: grid; gap: 6px; }
+.bm-crow + .bm-crow { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--bm-line); }
+.bm-crow-h { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 16px; color: var(--muted); }
+.bm-crow-h b { color: var(--text); font-size: 17px; }
+.bm-crow-h .r { font-weight: 900; font-size: 19px; color: var(--bm-miss-ink); }
+.bm-crow-h.hit .r { color: var(--bm-hit-ink); }
+.bm-cbtns { display: grid; grid-template-columns: repeat(var(--bm-cbtns, 4), minmax(0, 1fr)); gap: 8px; }
+.bm .bm-copt { min-height: 58px; border-radius: 14px; border: 1px solid var(--bm-line); background: rgba(255, 255, 255, .03); font-size: 18px; font-weight: 800; padding: 0 6px; touch-action: manipulation; }
+.bm .bm-copt.h { color: var(--bm-hit-ink); }
+.bm .bm-copt.cur { background: var(--accent); border-color: var(--accent); color: #1a1102; }
 
 /* Landscape: the board on the left */
 @media (min-aspect-ratio: 1/1) and (min-width: 900px) {

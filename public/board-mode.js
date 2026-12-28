@@ -21,6 +21,13 @@
 //   fixOptions(dart, view) -> [{ id, text, hit, cur }]  ("other" opens the numbers, "remove" removes)
 //   fixSub(dart, view) -> text;  fixValue(id, dart, view) -> what handlers.fix gets
 //   curNote      what marks the option the dart is now ("what the cameras saw")
+//   cellSheet(key, view) -> { title, sub, rows: [{ index, s, name, read, note, kind, opts: [{ id, text,
+//                hit, cur }] }], prev?: { key, text }, next?: { key, text } } | null: a cell of the
+//                strip marked `edit` is a button, and a tap on it opens this sheet: that target's
+//                darts, each with what it could have been, to fix one after later targets were thrown
+//                at. A tap on an option is handlers.cellFix; the sheet stays open and follows the
+//                change. prev and next step to the targets either side (the cells are narrow on a
+//                phone, so the one beside the one meant is a tap away).
 //   pickRing     "Another number" asks for the ring as well (where every bed scores); a function of
 //                the view decides per drill
 // Also in the model: oppHtml (the other side's score, beside the target); in the view: nextLabel
@@ -30,6 +37,7 @@
 // shows a big moment full screen for a couple of seconds (a tap skips it).
 // handlers: exit(), start(), pause(), voice(), camera(), manual(man), undo(),
 //           fix(index, seq, value), boardTap(x, y) (optional: a tap on the board, in board radii),
+//           cellFix(key, index, seq, id) (with config.cellSheet),
 //           and any other data-act of model.doneActions
 // model: { view, paused, camOn, camDown, voiceOn, undoCount, note, noteWarn, dartsText, info, doneText,
 //          doneHtml, doneActions: [{ act, text, primary }], pad: [{ man, text, disabled }],
@@ -38,7 +46,7 @@
 //          running, say), or "" when they are. The Cameras button and the next dart's box then say
 //          so, instead of "The cameras are watching".
 // view:  { target, finished, label?, next: [], dartNo, darts: [{ index, s, x, y, kind, read, sub, fixed }],
-//          unseen, waiting: [{ read, sub }], visitDone, pullOut, cells: [{ key, num, state, sub }],
+//          unseen, waiting: [{ read, sub }], visitDone, pullOut, cells: [{ key, num, state, sub, edit? }],
 //          done, of, note, slots? (a visit of up to that many darts: the boxes go small, four a row) }
 //
 // Also: BoardMode.boardSvg(lit, darts), BoardMode.voice(isOn), BoardMode.wakeLock(),
@@ -205,7 +213,7 @@
       <h2 id="bmSheetTitle" data-ref="sheetTitle">Dart</h2>
       <p data-ref="sheetSub"></p>
       <div class="bm-opts" data-ref="opts"></div>
-      <button type="button" class="bm-cancel" data-act="cancel">Keep it as it is</button>
+      <button type="button" class="bm-cancel" data-act="cancel" data-ref="cancel">Keep it as it is</button>
     </div>
   </div>`;
   }
@@ -247,6 +255,8 @@
     el.querySelectorAll("[data-ref]").forEach((n) => { ref[n.dataset.ref] = n; });
     const big = cfg.big || ((t) => (t == null ? "" : String(t)));
     let model = null, sig = "", fixing = null, doneSig = "", padSig = "";
+    let cellOpen = null, cellRows = []; // the strip's target whose darts are in the sheet, and those darts
+    const CANCEL_TEXT = "Keep it as it is";
 
     // Whether a dart of the view can be fixed here (cfg.fixOptions gives it options).
     const fixable = (d, v) => !!(d && cfg.fixOptions && (cfg.fixOptions(d, v) || []).length);
@@ -278,7 +288,50 @@
       ref.sheetSub.textContent = `Where in the ${n}?`;
       ref.opts.innerHTML = [["T", "Triple"], ["D", "Double"], ["S", "Single"]].map(([r, w]) => `<button type="button" class="bm-opt" data-fix="${r}${n}">${w} ${n}</button>`).join("");
     }
-    const closeFix = () => { fixing = null; show(ref.sheet, false); };
+    const closeFix = () => { fixing = null; cellOpen = null; cellRows = []; ref.cancel.textContent = CANCEL_TEXT; show(ref.sheet, false); };
+
+    // The sheet for a target tapped in the strip: its darts, each with what it could have been. Drawn
+    // again after every change (update), so it always shows what the target holds now.
+    function drawCell() {
+      const sheet = cellOpen != null && cfg.cellSheet ? cfg.cellSheet(cellOpen, model && model.view) : null;
+      if (!sheet || !sheet.rows || !sheet.rows.length) return false;
+      cellRows = sheet.rows;
+      // Keep the finger's place: the option that was focused is focused again after the redraw.
+      const a = document.activeElement;
+      const had = a && ref.opts.contains(a) && a.dataset.cfix != null ? [a.dataset.ci, a.dataset.cfix] : null;
+      ref.sheetTitle.textContent = sheet.title || "";
+      ref.sheetSub.textContent = sheet.sub || "";
+      const go = (to, dir) => (to ? `<button type="button" class="bm-cgo" data-cellgo="${esc(to.key)}" data-dir="${dir}">${esc(to.text)}</button>` : "<span></span>");
+      ref.opts.innerHTML = (sheet.prev || sheet.next ? `<div class="bm-cnav">${go(sheet.prev, "prev")}${go(sheet.next, "next")}</div>` : "") + sheet.rows.map((r) =>
+        `<div class="bm-crow"><div class="bm-crow-h ${esc(r.kind || "")}"><b>${esc(r.name)}</b><span class="r">${esc(r.read)}</span><span class="s">${esc(r.note || "")}</span></div>`
+        + `<div class="bm-cbtns" role="group" aria-label="${esc(r.name)}" style="--bm-cbtns:${r.opts.length}">`
+        + r.opts.map((o) => `<button type="button" class="bm-copt${o.hit ? " h" : ""}${o.cur ? " cur" : ""}" data-ci="${esc(r.index)}" data-cfix="${esc(o.id)}" aria-pressed="${o.cur ? "true" : "false"}">${esc(o.text)}</button>`).join("")
+        + "</div></div>").join("");
+      if (had) {
+        const again = [...ref.opts.querySelectorAll("[data-cfix]")].find((b) => b.dataset.ci === had[0] && b.dataset.cfix === had[1]);
+        if (again) again.focus();
+      }
+      return true;
+    }
+    function openCell(key) {
+      if (!cfg.cellSheet) return false;
+      fixing = null;
+      cellOpen = key;
+      if (!drawCell()) { cellOpen = null; return false; }
+      ref.cancel.textContent = "Done";
+      show(ref.sheet, true);
+      const first = ref.opts.querySelector("[aria-pressed=true]") || ref.opts.querySelector("button");
+      if (first) first.focus();
+      return true;
+    }
+    // The target either side of the one in the sheet.
+    function stepCell(key, dir) {
+      const was = cellOpen;
+      cellOpen = key;
+      if (!drawCell()) { cellOpen = was; drawCell(); return; }
+      const next = ref.opts.querySelector(`[data-cellgo][data-dir="${dir}"]`) || ref.opts.querySelector("[aria-pressed=true]");
+      if (next) next.focus();
+    }
 
     // A big moment (a 180, a high finish, game shot): full screen for a couple of seconds, a tap skips it.
     let momentShown = false, momentTimer = null;
@@ -308,7 +361,17 @@
         h.fix(f.index, f.seq, cfg.fixValue ? cfg.fixValue(id, d, v) : id);
         return;
       }
+      const cellGo = e.target.closest("[data-cellgo]");
+      if (cellGo && cellOpen != null) { stepCell(cellGo.dataset.cellgo, cellGo.dataset.dir); return; }
+      const cellFix = e.target.closest("[data-cfix]");
+      if (cellFix && cellOpen != null) {
+        const row = cellRows.find((r) => String(r.index) === cellFix.dataset.ci);
+        if (row && h.cellFix) h.cellFix(cellOpen, row.index, row.s, cellFix.dataset.cfix);
+        return;
+      }
       if (e.target === ref.sheet) { closeFix(); return; }
+      const cell = e.target.closest("[data-cell]");
+      if (cell) { openCell(cell.dataset.cell); return; }
       const dart = e.target.closest("[data-i]");
       if (dart && openFix(Number(dart.dataset.i))) return;
       if (dart && !dart.closest(".bm-board")) return; // a dart box that can't be fixed now
@@ -333,7 +396,7 @@
       else if (typeof h[a] === "function") h[a]();
     });
     el.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && fixing) { closeFix(); return; }
+      if (e.key === "Escape" && (fixing || cellOpen != null)) { closeFix(); return; }
       const dart = e.target.closest && e.target.closest(".bm-dart[data-i]");
       if (dart && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openFix(Number(dart.dataset.i)); }
     });
@@ -428,10 +491,16 @@
         ref.slots.innerHTML = slotsHtml(v, m);
         ref.slots.classList.toggle("many", v.slots > 3);
         ref.cells.style.setProperty("--bm-cols", String(Math.max(1, v.cols || v.cells.length || 21)));
-        ref.cells.innerHTML = v.cells.map((c) => `<div class="bm-cell ${esc(c.state)}" title="${esc(c.title || c.key)}">${esc(c.num)}${c.sub ? `<small>${esc(c.sub)}</small>` : ""}</div>`).join("");
+        // A cell marked `edit` is a button that opens its darts (cfg.cellSheet); the rest only show.
+        ref.cells.innerHTML = v.cells.map((c) => {
+          const tag = c.edit && cfg.cellSheet ? "button" : "div";
+          const open = tag === "button" ? ` type="button" data-cell="${esc(c.key)}" aria-label="${esc(c.title || c.key)}. Tap to fix its darts."` : "";
+          return `<${tag} class="bm-cell ${esc(c.state)}"${open} title="${esc(c.title || c.key)}">${esc(c.num)}${c.sub ? `<small>${esc(c.sub)}</small>` : ""}</${tag}>`;
+        }).join("");
         ref.capLeft.innerHTML = v.capHtml != null ? v.capHtml : `<strong>${esc(v.done)} of ${esc(v.of || 21)}</strong> done`;
         ref.capNote.textContent = v.note || "";
         if (fixing && !(v.darts[fixing.index] && v.darts[fixing.index].s === fixing.seq)) closeFix();
+        if (cellOpen != null && !drawCell()) closeFix(); // its darts are gone (Undo, a new session)
       },
     };
   }

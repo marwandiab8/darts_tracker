@@ -475,3 +475,78 @@ test("a handful (up to 12): every 3 darts are a number's visit, Board mode shows
   assert.equal(s.inBoard, 0);
   assert.equal(E.boardView(s, "standard", 12).shown, "16");
 });
+
+// ---- a number opened from Board mode's strip, to fix a dart after later numbers were thrown at ----
+test("the strip marks every number that has darts as one that can be opened, and no other", () => {
+  const s = E.blank();
+  assert.ok(E.boardView(s, "standard").cells.every((c) => c.edit === false), "nothing to fix before the first dart");
+  for (const r of ["T", "-", "S"]) E.buttonDart(s, r); // 20
+  E.buttonDart(s, "S");                                // 19, one dart
+  const cells = E.boardView(s, "standard").cells;
+  assert.deepEqual(cells.filter((c) => c.edit).map((c) => c.key), ["20", "19"]);
+  assert.equal(cells[1].state, "current", "the number in progress can be opened too");
+});
+
+test("dartsView gives any number's darts as Board mode shows them, the same as the boxes for the number shown", () => {
+  const s = E.blank();
+  E.addDart(s, hit("20", "T"));
+  E.addDart(s, hit("1", "S", 0.3, -0.5));
+  E.buttonDart(s, "-");
+  for (const r of ["S", "S", "D"]) E.buttonDart(s, r); // 19
+  const d20 = E.dartsView(s, "20", "standard");
+  assert.deepEqual(d20.map((d) => [d.index, d.target, d.ring, d.read, d.sub, d.kind]), [
+    [0, "20", "T", "T20", "Triple: 3 marks", "hit"],
+    [1, "20", "-", "S1", "Next door, in the 1", "miss"],
+    [2, "20", "-", "Miss", "Entered by hand", "miss"],
+  ]);
+  assert.deepEqual(E.dartsView(s, "18", "standard"), [], "a number not thrown at yet has none");
+  E.buttonDart(s, "T"); // 18 is now the number shown
+  assert.deepEqual(E.boardView(s, "standard").darts, E.dartsView(s, "18", "standard"));
+});
+
+test("a dart of an earlier number is fixed without touching the numbers thrown at since, and Undo takes only the fix back", () => {
+  const s = E.blank();
+  // A handful of 12: 20, 19, 18 and 17 go by before the player is back at the screen.
+  for (const t of ["20", "19", "18", "17"]) for (const r of ["S", "-", "-"]) E.buttonDart(s, r);
+  assert.equal(E.aimOf(s), "16");
+  const before = JSON.parse(JSON.stringify({ e: s.entry, d: s.darts, t: s.thrown }));
+  const [d] = E.dartsView(s, "19", "standard").slice(1, 2); // 19's second dart: entered as a miss, it was a triple
+
+  const out = E.fixDart(s, "19", d.index, { ring: "T", label: "T19" });
+
+  assert.equal(out.target, "19");
+  assert.equal(row(s, "19"), "ST-", "19 is scored again from its darts");
+  assert.deepEqual(E.dartsView(s, "19", "standard").map((x) => x.ring), ["S", "T", "-"], "the dart keeps its place in the visit");
+  assert.equal(E.dartsView(s, "19", "standard")[1].fixed, true);
+  for (const t of ["20", "18", "17"]) {
+    assert.deepEqual(s.entry[t], before.e[t], t);
+    assert.deepEqual(s.darts[t], before.d[t], t);
+  }
+  assert.equal(E.aimOf(s), "16", "still throwing at 16");
+  assert.equal(E.dartsAt(s, "19"), 3);
+  assert.equal(E.totalOf(s.entry, "standard"), 4 + 3);
+  assert.equal(E.boardView(s, "standard").cells[1].sub, "ST–", "the strip follows");
+  assert.notEqual(E.dartsView(s, "19", "standard")[1].s, d.s, "the dart reads as changed");
+
+  E.buttonDart(s, "D"); // play goes on at 16
+  E.undo(s);            // takes that dart back,
+  E.undo(s);            // then the fix
+  assert.deepEqual(JSON.parse(JSON.stringify({ e: s.entry, d: s.darts, t: s.thrown })), before);
+});
+
+test("an earlier number's hit can be made a miss, and the bull's darts take Bullseye or Outer bull", () => {
+  const s = E.blank();
+  for (const t of E.TARGETS.slice(0, 20)) for (const r of ["S", "S", "-"]) E.buttonDart(s, r);
+  for (const r of ["S", "-", "D"]) E.buttonDart(s, r); // the bull
+  assert.equal(E.aimOf(s), null);
+
+  E.fixDart(s, "7", 0, { ring: "-", label: "", x: null, y: null });
+  assert.equal(row(s, "7"), "S--");
+  assert.deepEqual(E.dartsView(s, "7", "standard").map((x) => x.ring), ["-", "S", "-"]);
+  assert.equal(E.aimOf(s), null, "the session is still complete: 7 keeps its three darts");
+
+  E.fixDart(s, "BULL", 1, { ring: "D", label: "DB" });
+  assert.deepEqual(E.dartsView(s, "BULL", "standard").map((x) => x.read), ["25", "Bull", "Bull"]);
+  assert.equal(E.rowScore(s.entry.BULL, "standard"), 5);
+  assert.equal(E.fixDart(s, "BULL", 1, { ring: "T", label: "T25" }), null, "the bull has no triple");
+});
