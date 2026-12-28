@@ -28,7 +28,7 @@
   select, input[type="text"] { font: inherit; color: var(--text); background: var(--chip); border: 1px solid var(--border); border-radius: 10px; padding: 9px 10px; min-height: 44px; width: 100%; }
   label.field { display: grid; gap: 6px; font-size: 14px; font-weight: 700; }
   .row { display: grid; grid-template-columns: 1fr; gap: 12px; margin: 10px 0; }
-  @media (min-width: 640px) { .row.two { grid-template-columns: 1fr 1fr; } }
+  @media (min-width: 640px) { .row.two { grid-template-columns: 1fr 1fr; } .row.three { grid-template-columns: 1fr 1fr 1fr; } }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
   .check { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 14px; }
   .state { display: flex; gap: 10px; align-items: center; font-weight: 700; font-size: 18px; margin: 4px 0 6px; }
@@ -41,7 +41,7 @@
   .log li { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 14px; }
   .log li b { font-size: 16px; }
   .cams { display: grid; grid-template-columns: 1fr; gap: 12px; margin: 12px 0 4px; }
-  @media (min-width: 640px) { .cams.two { grid-template-columns: 1fr 1fr; } }
+  @media (min-width: 640px) { .cams.two { grid-template-columns: 1fr 1fr; } .cams.three { grid-template-columns: 1fr 1fr 1fr; } }
   .cam { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: #05070c; }
   .cam canvas { display: block; width: 100%; height: auto; background: #000; }
   .cam .what { padding: 8px 10px 10px; font-size: 14px; line-height: 1.4; }
@@ -95,10 +95,12 @@
   <details class="more hidden" id="moreCard">
     <summary>Choose the cameras yourself, and other settings</summary>
     <p class="muted" style="font-size:13px;">Using OBS? While OBS is open it holds the cameras: choose its virtual camera ("OBS Virtual Camera", or "OBS") for both. Each half of its picture is calibrated on its own.</p>
-    <div class="row two">
+    <div class="row three">
       <label class="field">Camera 1 <select id="sel0"></select></label>
       <label class="field">Camera 2 <select id="sel1"></select></label>
+      <label class="field">Camera 3 (optional) <select id="sel2"></select></label>
     </div>
+    <p class="muted" style="font-size:13px;">Two cameras go one each side of the board. A third, placed round the board from the other two (about a third of the way round from each, on the light ring), reads darts hidden behind other darts.</p>
     <label class="field">This computer's name, as your other computers show it <input type="text" id="name" maxlength="40"></label>
     <label class="check"><input type="checkbox" id="auto"> Start by itself whenever this page opens</label>
     <label class="check"><input type="checkbox" id="hardShadows"> Hard shadows beside the darts (the board is lit by a single lamp, not a ring light)</label>
@@ -141,6 +143,7 @@
   if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
   const auth = firebase.auth(), db = firebase.firestore();
   const C = window.DartCamera, V = window.BoardVision;
+  const SLOTS = Array.from({ length: C.MAX_CAMERAS }, (_, i) => i); // Camera 1, 2 and 3
   const $ = (id) => document.getElementById(id);
   const PREFS = "dt_station";
 
@@ -189,9 +192,9 @@
   // apart by the station, by what each sees). One that isn't plugged in stays chosen, calibration
   // and all, and says so.
   function fillLists(saved) {
-    shown = (saved || []).filter(Boolean).slice(0, 2);
+    shown = (saved || []).filter(Boolean).slice(0, C.MAX_CAMERAS);
     const found = C.matchCameras(shown, cameras);
-    [0, 1].forEach((i) => {
+    SLOTS.forEach((i) => {
       const sel = $("sel" + i), want = shown[i];
       sel.innerHTML = "";
       sel.append(new Option("None", ""));
@@ -204,7 +207,7 @@
   // `saved`: the station's cameras as the account has them now, when the caller knows. What is
   // shown is always the newest known, whichever of two refreshes finishes last.
   async function refreshLists(saved) {
-    if (saved) shown = saved.filter(Boolean).slice(0, 2);
+    if (saved) shown = saved.filter(Boolean).slice(0, C.MAX_CAMERAS);
     if (!user) return;
     try { cameras = await C.listCameras(); } catch (_) { return; }
     if (!cameras.some((c) => c.label && !/^Camera \d+$/.test(c.label))) cameras = [];
@@ -219,13 +222,13 @@
     });
   }
 
-  const choice = () => [0, 1].map((i) => {
+  const choice = () => SLOTS.map((i) => {
     const id = $("sel" + i).value;
     const kept = /^saved:(\d)$/.exec(id);
     const cam = kept ? shown[Number(kept[1])] : cameras.find((c) => c.deviceId === id);
     return cam ? { deviceId: cam.deviceId, label: cam.label } : null;
   });
-  [0, 1].forEach((i) => $("sel" + i).addEventListener("change", async () => {
+  SLOTS.forEach((i) => $("sel" + i).addEventListener("change", async () => {
     try {
       if (station) await station.choose(choice());
       else if (choice().some(Boolean)) await start();
@@ -391,7 +394,8 @@
     const box = $("cams");
     box.innerHTML = "";
     box.classList.toggle("hidden", !list.length);
-    box.classList.toggle("two", list.length > 1);
+    box.classList.toggle("two", list.length === 2);
+    box.classList.toggle("three", list.length > 2);
     $("camsHint").classList.toggle("hidden", !list.some((c) => c.cal && c.picture));
     list.forEach((cam, i) => {
       const tile = document.createElement("div");
@@ -455,7 +459,7 @@
     else if (e.type === "unreadable") addLog("Something changed, but no dart could be read");
     else if (e.type === "hand") addLog(`<span class="muted">A hand by the darts after the third one: not counted${e.label ? ` (it looked like ${e.label})` : ""}</span>`);
     else if (e.type === "check") {
-      if (e.swapped) addLog("Camera 1 and camera 2 had been plugged in the other way round, so the station swapped them back. No need to calibrate again.");
+      if (e.swapped) addLog(`${(e.cameras || []).length > 2 ? "The cameras" : "Camera 1 and camera 2"} had been plugged in the other way round, so the station swapped them back. No need to calibrate again.`);
       if (e.warning) addLog(e.warning);
     } else if (e.type === "error") addLog(e.text);
   }

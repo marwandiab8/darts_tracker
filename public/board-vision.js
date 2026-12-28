@@ -1587,7 +1587,7 @@
     return { x: a.tip.x + s * a.dir.x, y: a.tip.y + s * a.dir.y, s, t, angle: Math.asin(Math.min(1, Math.abs(cross))) };
   }
 
-  // One position from what each camera read.
+  // One position from what each camera read (one, two or three cameras; see fuseMany for three).
   //
   // With two cameras, the point is the one place on the board where both see dart: the point goes
   // into the board, and the rest of the dart stands off it, so it lands in different places for
@@ -1601,7 +1601,7 @@
   // leaving the point where both cameras see dart reads more darts right (290 of 320 against 280)
   // and halves the typical error.
   function fuse(readings, options) {
-    const o = Object.assign({ cell: 0.006, endPenalty: 0.02, snap: 0, unsure: 0.05, everyCell: true }, options);
+    const o = Object.assign({ cell: 0.006, endPenalty: 0.02, snap: 0, unsure: 0.05, everyCell: true, thirdCap: 0.06 }, options);
     const good = readings.map((r, i) => (r && r.ok ? Object.assign({ camera: i }, r) : null)).filter(Boolean).sort((x, y) => y.quality - x.quality);
     if (!good.length) return null;
     const result = (point, method, extra) => {
@@ -1614,22 +1614,41 @@
       const r = good[0];
       return result(r.tip, "one camera", { uncertain: r.quality < 0.6, confidence: r.quality * 0.8, labels: [classify(r.tip.x, r.tip.y, REAL).label] });
     }
-    const [a, b] = good;
-    const endsOf = (r) => [{ tip: r.tip, flipped: 0 }].concat(r.other ? [{ tip: r.other.tip, flipped: 1 }] : []);
-    const EA = endsOf(a), EB = endsOf(b);
+    if (good.length === 2) return fusePair(good[0], good[1], o, result);
+    return fuseMany(good, o, result);
+  }
+
+  const endsOf = (r) => [{ tip: r.tip, flipped: 0 }].concat(r.other ? [{ tip: r.other.tip, flipped: 1 }] : []);
+  const FUSE_CAP = 0.25;
+  const toEnd = (E, q) => Math.min(FUSE_CAP, ...E.map((e) => Math.hypot(e.tip.x - q.x, e.tip.y - q.y)));
+
+  // Where to look for the point with two cameras a and b: each one's two ends, where their lines
+  // cross, and every bit of board both see dart on (not just the middle of each such patch: the
+  // middle of a patch that runs along the dart is not where its point is).
+  function pairCandidates(a, b, o) {
     const cands = [];
-    for (const e of EA.concat(EB)) cands.push({ p: e.tip, from: "end", penalty: o.endPenalty * e.flipped });
+    for (const e of endsOf(a).concat(endsOf(b))) cands.push({ p: e.tip, from: "end", penalty: o.endPenalty * e.flipped });
     const cr = a.lineOk && b.lineOk ? crossing(a, b) : null;
     if (cr) cands.push({ p: cr, from: "crossing", penalty: 0 });
-    // Every bit of board both cameras see dart on, not just the middle of each such patch: the
-    // middle of a patch that runs along the dart is not where its point is.
     const patches = o.everyCell ? overlaps(a.board, b.board, o.cell, true) : overlaps(a.board, b.board, o.cell).slice(0, 4);
     for (const patch of patches) cands.push({ p: patch, from: "overlap", penalty: 0 });
-    const cap = 0.25;
-    const toEnd = (E, q) => Math.min(cap, ...E.map((e) => Math.hypot(e.tip.x - q.x, e.tip.y - q.y)));
+    return { cands, cr };
+  }
+
+  // Which of a camera's streak ends is nearer the point, as a score: what that camera read.
+  const labelOf = (r, point) => {
+    const ends = endsOf(r).sort((e, f) => Math.hypot(e.tip.x - point.x, e.tip.y - point.y) - Math.hypot(f.tip.x - point.x, f.tip.y - point.y));
+    return classify(ends[0].tip.x, ends[0].tip.y, REAL).label;
+  };
+
+  // Two cameras: exactly as it has always been read (the rig's numbers and the learned settings
+  // were all made with this).
+  function fusePair(a, b, o, result) {
+    const EA = endsOf(a), EB = endsOf(b);
+    const { cands, cr } = pairCandidates(a, b, o);
     let best = null;
     for (const c of cands) {
-      const cost = nearestOn(a.board, c.p, cap) + nearestOn(b.board, c.p, cap) + 0.25 * (toEnd(EA, c.p) + toEnd(EB, c.p)) + c.penalty;
+      const cost = nearestOn(a.board, c.p, FUSE_CAP) + nearestOn(b.board, c.p, FUSE_CAP) + 0.25 * (toEnd(EA, c.p) + toEnd(EB, c.p)) + c.penalty;
       if (!best || cost < best.cost) best = Object.assign({ cost }, c);
     }
     let point = best.p, method = best.from;
@@ -1637,16 +1656,61 @@
     if (o.snap > 0 && cr && best.from !== "crossing" && lineGap(a, point) < o.snap && lineGap(b, point) < o.snap && Math.hypot(cr.x - point.x, cr.y - point.y) < o.snap * 1.5) {
       point = cr; method = "crossing";
     }
-    const labels = [a, b].map((r) => {
-      const ends = endsOf(r).sort((e, f) => Math.hypot(e.tip.x - point.x, e.tip.y - point.y) - Math.hypot(f.tip.x - point.x, f.tip.y - point.y));
-      return classify(ends[0].tip.x, ends[0].tip.y, REAL).label;
-    });
     const uncertain = best.cost > o.unsure;
     return result(point, method, {
       uncertain,
       confidence: Math.max(0.05, Math.min(1, 1 - best.cost * 6)),
       cost: best.cost,
-      labels,
+      labels: [a, b].map((r) => labelOf(r, point)),
+      agreeing: 2,
+      flipped: best.from === "end" && best.penalty > 0,
+    });
+  }
+
+  // Three cameras or more. Each camera's part in a candidate's cost is what it was with two (how
+  // far the candidate is from that camera's dart, and a quarter of how far from an end of its
+  // streak). The candidate is scored by the two cameras that agree with it best, plus half of
+  // the rest (each capped at `third`): a camera whose view of the dart is hidden behind an earlier
+  // dart, or which read a flight, costs every candidate about the same and so can't drag the point
+  // off where the other two agree, while a camera that agrees settles a close call between two
+  // spots. The candidates are every pair's (see pairCandidates), so with one camera's reading
+  // spoiled, the other two still find the point as they would on their own.
+  function fuseMany(good, o, result) {
+    const third = o.thirdCap;
+    const E = good.map(endsOf);
+    const cands = [];
+    for (let i = 0; i < good.length; i += 1) {
+      for (let j = i + 1; j < good.length; j += 1) {
+        const pc = pairCandidates(good[i], good[j], o);
+        for (const c of pc.cands) cands.push(c);
+      }
+    }
+    let best = null;
+    const parts = new Array(good.length);
+    for (const c of cands) {
+      for (let k = 0; k < good.length; k += 1) parts[k] = nearestOn(good[k].board, c.p, FUSE_CAP) + 0.25 * toEnd(E[k], c.p);
+      const sorted = parts.slice().sort((x, y) => x - y);
+      const pairCost = sorted[0] + sorted[1] + c.penalty;
+      let rest = 0;
+      for (let k = 2; k < sorted.length; k += 1) rest += Math.min(third, sorted[k]);
+      const cost = pairCost + 0.5 * rest;
+      if (!best || cost < best.cost) best = Object.assign({ cost, pairCost, parts: parts.slice() }, c);
+    }
+    const point = best.p;
+    // Cameras that see dart at the point (their part no more than a two-camera reading's whole
+    // cost may be and still be sure of).
+    const agreeing = best.parts.filter((x) => x <= o.unsure / 2).length;
+    // Sure when the best two agree as two cameras on their own would have to; a third camera that
+    // agrees too makes it surer.
+    const uncertain = best.pairCost > o.unsure || agreeing < 2;
+    const base = Math.max(0.05, Math.min(1, 1 - best.pairCost * 6));
+    const confidence = uncertain ? base : Math.min(1, base + 0.1 * Math.max(0, agreeing - 2));
+    return result(point, best.from, {
+      uncertain,
+      confidence,
+      cost: best.pairCost,
+      labels: good.map((r) => labelOf(r, point)),
+      agreeing,
       flipped: best.from === "end" && best.penalty > 0,
     });
   }
